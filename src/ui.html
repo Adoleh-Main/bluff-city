@@ -60,8 +60,11 @@ details summary{cursor:pointer;font-weight:700}
 .drawer.open{transform:none}
 .drawerbody{height:100%;background:var(--panel);border:1px solid var(--line);border-right:0;border-radius:14px 0 0 14px;padding:12px;display:flex;flex-direction:column;box-shadow:-8px 0 24px #0009}
 .drawertab{position:absolute;left:-50px;top:14px;width:50px;height:50px;margin:0;border-radius:14px 0 0 14px;background:#6fa8ff;color:#06142b;font-size:22px;justify-content:center;box-shadow:-4px 4px 14px #0008}
-.drawertab .dot{position:absolute;top:-6px;left:-6px;background:var(--red);color:#fff;border-radius:999px;font-size:12px;min-width:20px;height:20px;padding:0 5px;display:flex;align-items:center;justify-content:center}
-@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+.drawertab .dot{position:absolute;top:-6px;left:-6px;background:var(--gold);color:#1a1405;font-weight:800;border-radius:999px;font-size:12px;min-width:20px;height:20px;padding:0 5px;display:flex;align-items:center;justify-content:center}
+.typingpill{position:absolute;right:calc(100% + 4px);top:68px;white-space:nowrap;background:var(--gold);color:#1a1405;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;box-shadow:0 3px 10px #0007}
+.chattoast{position:fixed;right:58px;top:calc(24vh + 8px);z-index:45;max-width:min(70vw,300px);background:var(--gold);color:#1a1405;font-weight:600;font-size:14px;padding:8px 12px;border-radius:12px;box-shadow:0 4px 16px #0009;opacity:0;transform:translateX(16px);pointer-events:none;transition:opacity .25s,transform .25s;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.chattoast.show{opacity:1;transform:none;pointer-events:auto}
+@media (prefers-reduced-motion:reduce){.drawer,.chattoast{transition:none}}
 .art{vertical-align:middle;flex:none}
 button{display:inline-flex;align-items:center;gap:6px}
 .card .ic{margin:6px 0 2px;line-height:0}
@@ -343,7 +346,7 @@ async function open_(key, env) {
 }
 
 // ================= HOST =================
-const host = { members: [], game: null, conns: new Map(), peers: new Map(), chat: [], chatN: 0 }; // peers: pid -> {key, lastSeen}
+const host = { members: [], game: null, conns: new Map(), peers: new Map(), chat: [], chatN: 0, typing: {} }; // peers: pid -> {key, lastSeen}
 let mq = null, keys = null, hostN = 0;
 
 async function startHost() {
@@ -416,6 +419,7 @@ function hostReceive(conn, msg) {
     return hostBroadcast();
   }
   if (msg.t === 'chat' && host.conns.has(conn._pid)) return hostChat(conn._pid, msg.text);
+  if (msg.t === 'typing' && host.conns.has(conn._pid)) return hostTyping(conn._pid);
   if (msg.t === 'move' && host.conns.has(conn._pid) && host.game) {
     const err = host.game.handle(conn._pid, msg.move);
     if (err) conn.send({ t: 'err', msg: err });
@@ -437,16 +441,28 @@ function hostBroadcast(quiet) {
   const online = host.members.filter(m => m.online).map(m => m.id); const n = ++hostN;
   for (const [id, conn] of host.conns) {
     const v = host.game ? host.game.view(id) : lobbyView();
-    v.online = online; v.n = n; v.chat = host.chat;
+    v.online = online; v.n = n; v.chat = host.chat; v.typing = typingNames(id);
     conn.send({ t: 'state', view: v });
   }
   if (quiet) return;
   const v = host.game ? host.game.view(myToken) : lobbyView();
-  v.online = online; v.chat = host.chat;
+  v.online = online; v.chat = host.chat; v.typing = typingNames(myToken);
   lastView = v; render();
 }
 
+function typingNames(forPid) {
+  const now = Date.now();
+  return Object.entries(host.typing).filter(([pid, t]) => pid !== forPid && now - t < 4500)
+    .map(([pid]) => (host.members.find(m => m.id === pid) || {}).name).filter(Boolean);
+}
+function hostTyping(pid) {
+  const was = Date.now() - (host.typing[pid] || 0) < 4500;
+  host.typing[pid] = Date.now();
+  if (!was) hostBroadcast();
+  setTimeout(() => { if (Date.now() - (host.typing[pid] || 0) >= 4500) hostBroadcast(); }, 4600);
+}
 function hostChat(pid, text) {
+  delete host.typing[pid];
   text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200); if (!text) return;
   const m = host.members.find(x => x.id === pid); if (!m) return;
   host.chat.push({ id: ++host.chatN, who: m.name, pid, text, at: Date.now() });
@@ -510,7 +526,14 @@ async function clientOnMqtt(topic, msg) {
     if (inner.t === 'err') { if (!lastView) { netStatus = inner.msg; render(); } else alert(inner.msg); }
   }
 }
+let lastTypingSent = 0;
+function sendTyping() {
+  if (Date.now() - lastTypingSent < 2500) return; lastTypingSent = Date.now();
+  if (mode === 'host') return hostTyping(myToken);
+  clientSend({ t: 'typing' });
+}
 function sendChat(text) {
+  lastTypingSent = 0;
   text = String(text || '').trim(); if (!text) return;
   if (mode === 'host') return hostChat(myToken, text);
   clientSend({ t: 'chat', text }).then(ok => { if (!ok) alert('Not connected right now. Try again in a moment.'); });
@@ -521,16 +544,31 @@ function chatHTML(v) {
   const list = v.chat || []; const un = chatOpen ? 0 : unreadCount(v);
   return `<div id="chatdrawer" class="drawer ${chatOpen ? 'open' : ''}">
     <button id="chattab" class="drawertab" aria-label="Chat">💬${un ? `<span class="dot">${un}</span>` : ''}</button>
+    ${!chatOpen && (v.typing || []).length ? `<div class="typingpill">✏️ ${esc(v.typing.join(', '))} ${v.typing.length > 1 ? 'are' : 'is'} typing…</div>` : ''}
     <div class="drawerbody">
       <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>💬 Chat</b><button id="chatclose" class="small" style="padding:6px 10px">✕</button></div>
       <div class="chatlog" id="chatlog">${list.length ? list.map(c => `<div class="cm ${c.pid === myToken ? 'mine' : ''}"><b>${esc(c.who)}</b> ${esc(c.text)}</div>`).join('') : '<div class="mute small">No messages yet. Say hi 👋</div>'}</div>
+      ${(v.typing || []).length ? `<div class="small" style="color:var(--gold);margin-bottom:6px">✏️ ${esc(v.typing.join(', '))} ${v.typing.length > 1 ? 'are' : 'is'} typing…</div>` : ''}
       <form id="chatform" class="row" style="flex-wrap:nowrap"><input id="chatin" maxlength="200" autocomplete="off" placeholder="Type a message…" style="flex:1"><button class="primary" type="submit">Send</button></form>
     </div></div>`;
 }
 function chatBadge() { return ''; }
+let toastedId = -1, toastTimer = null;
+function chatToast() {
+  const l = (lastView && lastView.chat) || [];
+  if (toastedId < 0) { toastedId = l.length ? l[l.length - 1].id : 0; return; }   // don't pop old history on join
+  const fresh = l.filter(c => c.id > toastedId && c.pid !== myToken);
+  if (l.length) toastedId = Math.max(toastedId, l[l.length - 1].id);
+  if (!fresh.length || chatOpen) return;
+  const c = fresh[fresh.length - 1];
+  let t = document.getElementById('chattoast');
+  if (!t) { t = document.createElement('div'); t.id = 'chattoast'; t.className = 'chattoast'; document.body.appendChild(t); t.onclick = () => { t.classList.remove('show'); setChat(true); }; }
+  t.textContent = '💬 ' + c.who + ': ' + c.text;
+  t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4500);
+}
 function markChatSeen() { const l = lastView && lastView.chat; if (l && l.length) seenChat = Math.max(seenChat, l[l.length - 1].id); const d = document.querySelector('#chattab .dot'); if (d) d.remove(); }
 function setChat(open) {
-  chatOpen = open; const d = document.getElementById('chatdrawer'); if (!d) return;
+  chatOpen = open; const t = document.getElementById('chattoast'); if (t && open) t.classList.remove('show'); const d = document.getElementById('chatdrawer'); if (!d) return;
   d.classList.toggle('open', open);
   if (open) { markChatSeen(); const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight; setTimeout(() => { const i = document.getElementById('chatin'); if (i) i.focus(); }, 250); }
   else { const i = document.getElementById('chatin'); if (i) i.blur(); }
@@ -539,7 +577,9 @@ function bindChat() {
   const f = document.getElementById('chatform'); if (!f) return;
   f.onsubmit = e => { e.preventDefault(); const i = document.getElementById('chatin'); const t = i.value; i.value = ''; sendChat(t); const j = document.getElementById('chatin'); if (j) { j.value = ''; j.focus(); } markChatSeen(); };
   const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight;
+  document.getElementById('chatin').oninput = e => { if (e.target.value.trim()) sendTyping(); };
   if (chatOpen) markChatSeen();
+  chatToast();
   document.getElementById('chattab').onclick = () => setChat(!chatOpen);
   document.getElementById('chatclose').onclick = () => setChat(false);
   // swipe right on the open drawer to push it back in

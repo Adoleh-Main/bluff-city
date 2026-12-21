@@ -215,6 +215,16 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
 .card.full,.card.full img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
 #zoomcard img{height:min(86vh,820px);max-width:92vw;aspect-ratio:429/600;object-fit:contain;border-radius:22px;box-shadow:0 20px 60px #000c,0 0 0 2px #ffffff22;transform:scale(.92);transition:transform .15s}
 #zoomcard.show img{transform:none}
+
+/* challenge electric line */
+#duel{position:fixed;inset:0;width:100vw;height:100vh;z-index:30;pointer-events:none;filter:url(#duelglow)}
+#duel polyline{fill:none;stroke-linejoin:round;stroke-linecap:round}
+#duel .d1{stroke:#6fd3ff;stroke-width:5;opacity:.55}
+#duel .d2{stroke:#b9ecff;stroke-width:3;opacity:.85}
+#duel .d3{stroke:#fff;stroke-width:1.6}
+#duel circle{fill:#dff6ff;opacity:.9;animation:duelpulse .25s infinite alternate}
+@keyframes duelpulse{from{r:6}to{r:12}}
+@media (prefers-reduced-motion:reduce){#duel circle{animation:none}}
 </style>
 </head>
 <body>
@@ -438,7 +448,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21l';
+const BUILD = '2026-12-21m';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -872,6 +882,41 @@ function render() {
   const ni = document.getElementById('chatin');
   if (keep && ni) { ni.value = keep.val; if (keep.focus) { ni.focus(); try { ni.setSelectionRange(keep.sel, keep.sel); } catch (e) {} } }
   bindChat();
+  updateDuel(lastView);
+}
+// ===== Challenge "electric line": crackling bolt between challenger and the challenged =====
+let duelState = null, duelTimer = null;
+function duelEl(pid) {
+  return pid === (lastView && lastView.me) ? (document.querySelector('.hand') || document.querySelector('.handbar'))
+    : document.querySelector(`.seat[data-pid="${CSS.escape(pid)}"]`);
+}
+function updateDuel(v) {
+  const d = v && !v.lobby && v.duel;
+  if (d) duelState = { a: d.a, b: d.b, until: Date.now() + 2500 };   // stays at least 2.5s so everyone sees it
+  if (duelState && !duelTimer) duelTimer = setInterval(drawDuel, 70);
+  drawDuel();
+}
+function drawDuel() {
+  let svg = document.getElementById('duel');
+  const stop = () => { if (svg) svg.remove(); clearInterval(duelTimer); duelTimer = null; duelState = null; };
+  if (!duelState || (Date.now() > duelState.until && !(lastView && lastView.duel)) || !document.body.classList.contains('ingame')) return stop();
+  const ea = duelEl(duelState.a), eb = duelEl(duelState.b); if (!ea || !eb) return stop();
+  const ra = ea.getBoundingClientRect(), rb = eb.getBoundingClientRect();
+  const ax = ra.left + ra.width / 2, ay = ra.top + ra.height / 2, bx = rb.left + rb.width / 2, by = rb.top + rb.height / 2;
+  const bolt = (jit) => { const n = 14, pts = []; const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+    for (let i = 0; i <= n; i++) { const t = i / n, o = (i === 0 || i === n) ? 0 : (Math.random() - .5) * jit; pts.push(`${(ax + dx * t + nx * o).toFixed(1)},${(ay + dy * t + ny * o).toFixed(1)}`); }
+    return pts.join(' '); };
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.id = 'duel';
+    svg.innerHTML = '<defs><filter id="duelglow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+      + '<polyline class="d1"/><polyline class="d2"/><polyline class="d3"/><circle class="ea" r="9"/><circle class="eb" r="9"/>';
+    document.body.appendChild(svg);
+  }
+  svg.querySelector('.d1').setAttribute('points', bolt(46));
+  svg.querySelector('.d2').setAttribute('points', bolt(30));
+  svg.querySelector('.d3').setAttribute('points', bolt(16));
+  const ca = svg.querySelector('.ea'), cb = svg.querySelector('.eb');
+  ca.setAttribute('cx', ax); ca.setAttribute('cy', ay); cb.setAttribute('cx', bx); cb.setAttribute('cy', by);
 }
 function renderInner() {
   if (!mode) return renderHome();

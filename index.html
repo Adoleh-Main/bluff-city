@@ -173,6 +173,7 @@ const ROLES = {
   bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks an Eliminate or Execute on you. Blocks Medium Wage.' },
   smuggler:  { name: 'Sori',      icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
   fixer:     { name: 'Exchange',   icon: '🧬', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks Give Me That Shit on you.' },
+  doctor:    { name: 'The Doctor', icon: '🩺', color: '#16a085', power: 'Revive: with only 1 card left, swap it for 2 new cards.', block: '', copies: 1 },
   dictator:  { name: 'The Hitler', icon: '🎖️', color: '#7f1d1d', power: 'Execute: pay $5, a player loses a card.', block: 'Blocks Interest.', copies: 1 },
 };
 const ACTIONS = {
@@ -183,6 +184,7 @@ const ACTIONS = {
   hit:       { name: 'Eliminate', desc: 'Claim Hitman: pay $3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
   swap:      { name: 'Swap',      desc: 'Claim Exchange: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
   execute:   { name: 'Execute',   desc: 'Claim The Hitler: pay $5, a player loses a card. Bodyguard can block.', cost: 5, claim: 'dictator', target: true, blockers: ['bodyguard'] },
+  revive:    { name: 'Revive',    desc: 'Claim The Doctor: only with 1 card left. Throw it back and draw 2 new cards.', cost: 0, claim: 'doctor', needsOne: true },
   takedown:  { name: 'DIE',  desc: 'Pay $7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
 };
 const ROLE_KEYS = Object.keys(ROLES);
@@ -279,7 +281,7 @@ class Game {
     if (!this.alive(p) || this.phase === 'over') return o;
     if (this.phase === 'action' && this.cur().id === pid) {
       for (const [k, A] of Object.entries(ACTIONS)) {
-        const ok = p.coins >= A.cost && (p.coins < 10 || k === 'takedown');
+        const ok = p.coins >= A.cost && (p.coins < 10 || k === 'takedown') && (!A.needsOne || this.aliveCards(p).length === 1);
         o.actions.push({ key: k, ok });
       }
     } else if (this.phase === 'respond' && this.resp.waiting.includes(pid)) {
@@ -321,6 +323,7 @@ class Game {
     const p = this.cur();
     if (p.coins >= 10 && action !== 'takedown') throw new Error('With 10+ coins you must play DIE.');
     if (p.coins < A.cost) throw new Error('Not enough coins.');
+    if (A.needsOne && this.aliveCards(p).length !== 1) throw new Error('You can only Revive with 1 card left.');
     let t = null;
     if (A.target) { t = this.P(target); if (!t || t === p || !this.alive(t)) throw new Error('Pick a valid target.'); }
     p.coins -= A.cost;
@@ -335,6 +338,7 @@ class Game {
       hit: `${p.name} paid $3 to eliminate ${tn}…`,
       execute: `${p.name} paid $5 to execute ${tn}!`,
       swap: `${p.name} wants to swap cards…`,
+      revive: `${p.name} calls The Doctor to get back in the game…`,
       takedown: `${p.name} paid $7: ${A.name}, ${tn}!`,
     }[action];
     this.say(said);
@@ -456,6 +460,15 @@ class Game {
         if (!this.alive(t)) return this.endTurn();
         this.fx('slash', { p: p.id, t: t.id, big: pd.action === 'execute' });
         return this.loseInfluence(t.id, () => this.endTurn(), p.id);
+      case 'revive': {
+        const live = this.aliveCards(p);
+        if (live.length !== 1) return this.endTurn();
+        this.deck.push(...p.cards.map(c => c.role)); this.shuffle();   // the last card and the lost card both go back in the deck
+        p.cards = [{ role: this.deck.pop(), dead: false }, { role: this.deck.pop(), dead: false }];
+        this.fx('heal', { p: p.id });
+        this.say(`🩺 ${p.name} threw back their card and is back to 2 cards!`);
+        return this.endTurn();
+      }
       case 'swap': {
         const live = this.aliveCards(p);
         const drawn = [this.deck.pop(), this.deck.pop()];
@@ -506,6 +519,7 @@ const PICS = {
   bodyguard: '',   // Bodyguard card
   fixer: '',       // Exchange card + Swap
   dictator: '',    // The Dictator card + Execute
+  doctor: '',      // The Doctor card + Revive
   takedown: '',    // DIE
 };
 // ===== Character pictures (inline SVG, original cartoon art) =====
@@ -648,6 +662,17 @@ const ART = {
       <path d="M37 40.5 L42 40" stroke="#fff" stroke-opacity=".45" stroke-width="1.1"/><path d="M53.5 40.5 L58.5 40" stroke="#fff" stroke-opacity=".45" stroke-width="1.1"/>
       ${nose}<path d="M43.5 55 Q50 52 56.5 55" stroke="${INK}" stroke-width="2" fill="none" stroke-linecap="round"/>
       <path d="M38 58 Q50 64 62 58" stroke="#a86f48" stroke-width="1" fill="none" opacity=".6"/>`) + frame,
+  // The Doctor: white coat, stethoscope, head mirror, teal clinic with a green cross
+  doctor: scene(`<rect width="100" height="100" fill="#0f4c45"/>
+      <rect x="64" y="8" width="26" height="26" rx="4" fill="#e9fffb" opacity=".9"/><path d="M74 12 h6 v8 h8 v6 h-8 v8 h-6 v-8 h-8 v-6 h8Z" fill="#27ae60"/>
+      ${shoulders('#f4f7f8', '#0004')}<path d="M40 66 L50 82 L60 66 L56 64 L50 72 L44 64Z" fill="#6fb7c9"/>
+      <path d="M36 66 Q30 84 44 88 M64 66 Q70 84 56 88" stroke="#2c3e50" stroke-width="2.2" fill="none"/><circle cx="50" cy="90" r="4" fill="#bdc3c7" stroke="#2c3e50" stroke-width="1.6"/><path d="M44 88 Q50 92 56 88" stroke="#2c3e50" stroke-width="2.2" fill="none"/>
+      <rect x="66" y="80" width="10" height="3" fill="#c0392b"/><rect x="69.5" y="76.5" width="3" height="10" fill="#c0392b"/>
+      ${neck}${ears}${skull}
+      <path d="M31 36 Q29 18 42 15 Q50 10 59 15 Q71 18 69 36 Q66 24 56 23 Q50 20 44 23 Q34 24 31 36Z" fill="#7a5230"/>
+      <path d="M32 27 Q50 20 68 27" stroke="#888" stroke-width="2" fill="none"/><circle cx="50" cy="24" r="6" fill="#dfe6e9" stroke="#7f8c8d" stroke-width="1.4"/><circle cx="50" cy="24" r="2.4" fill="#fff"/>
+      ${brows(36)}${eye(43, 42)}${eye(57, 42)}${nose}
+      <path d="M43.5 53 Q50 58 56.5 53" stroke="${INK}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`) + frame,
   // DIE: skull in smoke
   takedown: scene(`<rect width="100" height="100" fill="#1a0c0c"/>
       <g fill="#ffffff" opacity=".06"><circle cx="20" cy="80" r="20"/><circle cx="80" cy="85" r="22"/><circle cx="50" cy="95" r="18"/></g>
@@ -658,9 +683,9 @@ const ART = {
       <path d="M50 52 L46 60 H54Z" fill="${INK}"/><path d="M41 68 V77 M46 69 V78 M50 69 V78 M54 69 V78 M59 68 V77" stroke="${INK}" stroke-width="1.8"/>
       <path d="M58 22 L64 30 L60 33" stroke="#b9b0a3" stroke-width="1.2" fill="none"/>`) + frame,
 };
-ART.racket = ART.tycoon; ART.shakedown = ART.smuggler; ART.hit = ART.hitman; ART.swap = ART.fixer; ART.execute = ART.dictator;
+ART.racket = ART.tycoon; ART.shakedown = ART.smuggler; ART.hit = ART.hitman; ART.swap = ART.fixer; ART.execute = ART.dictator; ART.revive = ART.doctor;
 
-const PIC_ALIAS = { racket: 'tycoon', shakedown: 'smuggler', hit: 'hitman', swap: 'fixer', execute: 'dictator' };
+const PIC_ALIAS = { racket: 'tycoon', shakedown: 'smuggler', hit: 'hitman', swap: 'fixer', execute: 'dictator', revive: 'doctor' };
 function art(key, size = 24) {
   const pic = PICS[PIC_ALIAS[key] || key];
   if (pic) return `<img class="art" src="${esc(pic)}" width="${size}" height="${size}" alt="" style="object-fit:cover;border-radius:${Math.round(size / 5)}px">`;
@@ -690,7 +715,7 @@ if you really have it, you show it, swap it for a new card, and the challenger l
 With 10+ coins you must play DIE.</p>
 <table class="ref">${Object.entries(ACTIONS).map(([k,A]) => `<tr><td>${art(k, 30)} <b>${A.name}</b></td><td>${esc(A.desc)}</td></tr>`).join('')}</table>
 <p></p><table class="ref">${Object.entries(ROLES).map(([k, R]) => `<tr><td>${art(k, 30)} <b>${R.name}</b></td><td>${esc([R.power, R.block].filter(Boolean).join(' '))}</td></tr>`).join('')}</table>
-<p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players). The Dictator is the exception: only 1 in the whole deck.</p>`;
+<p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players). The Dictator and The Doctor are the exceptions: only 1 of each in the whole deck.</p>`;
 
 // ---------- home / join ----------
 function renderHome(err) {
@@ -1275,7 +1300,7 @@ function renderPrompt(v, me, o) {
         `<button class="danger" data-target="${esc(p.id)}">${esc(p.name)} · 🪙${p.coins}</button>`).join('')}</div><button id="cancel">Back</button>`;
     }
     return `<h3>Your turn. What's the move? <span class="timer">⏱ <span class="cd">${Math.ceil((v.turnLeft || 0) / 1000)}</span>s</span></h3>${me.coins >= 10 ? '<div class="small" style="color:var(--gold)">10+ coins: you must play DIE.</div>' : ''}
-      <div class="row">${o.actions.map(a => { const A = ACTIONS[a.key];
+      <div class="row">${o.actions.filter(a => a.ok || !ACTIONS[a.key].needsOne).map(a => { const A = ACTIONS[a.key];
         return `<button data-act="${a.key}" ${a.ok ? '' : 'disabled'} title="${esc(A.desc)}">${art(a.key, 26)}${A.name}${A.cost ? ` ($${A.cost})` : ''}</button>`; }).join('')}</div>
       <div class="small mute">Tip: claimed moves work whether or not you hold the card. That's the bluff.</div>`;
   }
@@ -1446,6 +1471,11 @@ function playFx(e) {
       const d = sprite(`<div class="tcard" style="background:linear-gradient(160deg,${R.color},#15121b 120%)">${art(e.role, 46)}<div>${esc(R.name)}</div></div>`, { x: P.x, y: P.y - 40 }, 'tossed');
       d.animate([{ transform: 'translate(-50%,-50%) rotateY(90deg)' }, { transform: 'translate(-50%,-50%) rotateY(0deg) scale(1.2)', offset: .3 }, { transform: 'translate(-50%,-50%) scale(1.2)', offset: .8 }, { transform: 'translate(-50%,-50%) rotateY(90deg)', opacity: 0 }], { duration: 1500, fill: 'forwards' });
       setTimeout(() => d.remove(), 1550); return 1400;
+    }
+    case 'heal': {
+      pop('<div class="bigtxt">🩺 REVIVED!</div>', P, 1300);
+      for (let i = 0; i < 2; i++) setTimeout(() => { const c = sprite('<div class="tcard back"></div>', C, 'tossed'); const f = fly(c, C, P, 550, { arc: 50, rot: 360, fadeEnd: true }); f.onfinish = () => c.remove(); }, 250 + i * 250);
+      return 1400;
     }
     case 'swap': {
       for (let i = 0; i < 2; i++) setTimeout(() => { const c = sprite('<div class="tcard back"></div>', C, 'tossed'); const f = fly(c, C, P, 500, { arc: 40, rot: 180 }); f.onfinish = () => { const b = fly(c, P, C, 500, { arc: 40, rot: 180, fadeEnd: true }); b.onfinish = () => c.remove(); }; }, i * 200);

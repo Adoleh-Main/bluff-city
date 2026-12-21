@@ -16,6 +16,7 @@ const ACTIONS = {
   takedown:  { name: 'DIE',  desc: 'Pay $7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
 };
 const ROLE_KEYS = Object.keys(ROLES);
+const RESPOND_SECONDS = 10;   // time everyone gets to allow / challenge / block
 
 class Game {
   constructor(players, rand = Math.random) {
@@ -73,6 +74,15 @@ class Game {
     this.seq++;
   }
 
+  // Host calls this often: when the answer window runs out, everyone still thinking allows it.
+  tick() {
+    if (this.phase !== 'respond' || !this.resp || Date.now() < this.resp.deadline) return false;
+    this.say(`⏱ Time's up: ${this.resp.waiting.map(id => this.P(id).name).join(', ')} allowed it.`);
+    for (const id of [...this.resp.waiting]) { if (this.phase !== 'respond') break; this.doPass(id); }
+    this.seq++;
+    return true;
+  }
+
   waitingOn() {
     switch (this.phase) {
       case 'action': return [this.cur().id];
@@ -117,7 +127,7 @@ class Game {
       players: this.players.map(p => ({ id: p.id, name: p.name, coins: p.coins, alive: this.alive(p),
         cards: p.cards.map(c => (p.id === pid || c.dead || this.phase === 'over') ? { role: c.role, dead: c.dead } : { hidden: true }) })),
       pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
-      respKind: this.resp ? this.resp.kind : null,
+      respKind: this.resp ? this.resp.kind : null, respLeft: this.resp ? Math.max(0, this.resp.deadline - Date.now()) : null,
       waiting: this.waitingOn(), loser: this.loser, chooser: this.chooser, winner: this.winner,
       deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid),
     };
@@ -158,7 +168,7 @@ class Game {
     else if (kind === 'blockOnly') { const t = this.P(this.pending.target); ids = (A.blockers && this.alive(t)) ? [t.id] : []; }
     else ids = this.players.filter(q => q.id !== this.pending.block.by && this.alive(q)).map(q => q.id);
     this.phase = 'respond';
-    this.resp = { kind, waiting: ids };
+    this.resp = { kind, waiting: ids, deadline: Date.now() + RESPOND_SECONDS * 1000 };
     if (ids.length === 0) this.allPassed();
   }
 

@@ -71,7 +71,13 @@ details summary{cursor:pointer;font-weight:700}
 .seat .minicards{gap:3px;margin-top:4px}
 .seat .mc{height:24px;font-size:14px}
 .seat .tag{font-size:10px;color:var(--mute)}
-@media (prefers-reduced-motion:reduce){.turnbar.mine{animation:none}}
+.turnbar.danger{background:#c0392b;color:#fff;border-color:#fff4;animation:redglow 1s infinite alternate}
+.turnbar.danger small{color:#ffe1dd}
+@keyframes redglow{from{box-shadow:0 0 0 0 #ff3b2f00}to{box-shadow:0 4px 24px 2px #ff3b2fcc}}
+.blink{animation:blink .7s infinite alternate}
+@keyframes blink{from{box-shadow:0 0 0 3px #ffd54a,0 0 16px 4px #ffd54acc}to{box-shadow:0 0 0 3px #ffd54a00,0 0 0 0 #ffd54a00}}
+.cardback{background:repeating-linear-gradient(45deg,#3b2f55,#3b2f55 10px,#2d2442 10px,#2d2442 20px);border:2px solid #574a78;justify-content:center;font-size:40px}
+@media (prefers-reduced-motion:reduce){.turnbar.mine,.turnbar.danger,.blink{animation:none}.blink{box-shadow:0 0 0 3px #ffd54a}}
 
 </style>
 </head>
@@ -460,7 +466,7 @@ function seatsHTML(people, meId, centerHTML) {
   const seats = people.map((p, k) => {
     const i = (k - start + n) % n; const ang = Math.PI / 2 + i * 2 * Math.PI / n;
     const x = 50 + 40 * Math.cos(ang), y = 50 + 41 * Math.sin(ang);
-    const cards = p.cards ? `<div class="minicards">${p.cards.map(c => c.hidden ? `<div class="mc hidden"></div>` :
+    const cards = p.cards ? `<div class="minicards">${p.cards.map(c => c.hidden ? `<div class="mc hidden ${p.blink ? 'blink' : ''}"></div>` :
       `<div class="mc ${c.dead ? 'dead' : ''}" style="background:${ROLES[c.role].color}" title="${ROLES[c.role].name}">${ROLES[c.role].icon}</div>`).join('')}</div>` : '';
     return `<div class="seat ${p.cls || ''}" style="left:${x}%;top:${y}%">
       <div class="sn">${p.id === meId ? '⭐ ' : ''}${esc(p.name)}</div>
@@ -471,6 +477,12 @@ function seatsHTML(people, meId, centerHTML) {
 
 function turnBar(v, me, o) {
   if (v.phase === 'over') return `<div class="turnbar win">🏆 ${esc(nameOf(v, v.winner))} wins!</div>`;
+  if (v.phase === 'lose' && v.loser === v.me && v.chooser !== v.me)
+    return `<div class="turnbar danger">💀 YOU'RE LOSING A CARD<small>${esc(nameOf(v, v.chooser))} is picking which one</small></div>`;
+  if (v.phase === 'lose' && v.chooser === v.me && v.loser !== v.me)
+    return `<div class="turnbar mine">🎯 PICK A CARD<small>Take one of ${esc(nameOf(v, v.loser))}'s cards</small></div>`;
+  if (v.phase === 'lose' && v.loser === v.me)
+    return `<div class="turnbar danger">💀 LOSE A CARD<small>Tap one of your cards</small></div>`;
   const needMe = me.alive && v.waiting.includes(v.me);
   if (needMe) {
     const t = { action: ['🔥 YOUR TURN', 'Pick a move below'], respond: ['⚡ YOUR CALL', 'Allow, challenge or block'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
@@ -479,14 +491,14 @@ function turnBar(v, me, o) {
   const who = esc(nameOf(v, v.turn));
   let sub = !me.alive ? "You're out. Watching the table." : '';
   if (v.phase === 'respond') sub = 'Waiting on ' + esc(v.waiting.map(id => nameOf(v, id)).join(', '));
-  if (v.phase === 'lose') sub = esc(nameOf(v, v.loser)) + ' is losing a card';
+  if (v.phase === 'lose') sub = esc(nameOf(v, v.chooser)) + ' is picking one of ' + esc(nameOf(v, v.loser)) + "'s cards";
   return `<div class="turnbar">⏳ ${who}'s turn${sub ? `<small>${sub}</small>` : ''}</div>`;
 }
 
 function centerText(v) {
   if (v.phase === 'over') return `<b>🏆 ${esc(nameOf(v, v.winner))}</b><div>runs Bluff City!</div>`;
   let c = v.pending ? describePending(v) : `<b>${esc(nameOf(v, v.turn))}</b> is choosing a move…`;
-  if (v.phase === 'lose') c += `<div style="margin-top:4px"><b>${esc(nameOf(v, v.loser))}</b> loses a card</div>`;
+  if (v.phase === 'lose') c += `<div style="margin-top:4px">💀 <b>${esc(nameOf(v, v.loser))}</b> loses a card</div>`;
   if (v.phase === 'exchange') c = `<b>${esc(nameOf(v, v.turn))}</b> is swapping cards…`;
   return c + `<div class="deck">🂠 deck ${v.deckCount}</div>`;
 }
@@ -515,12 +527,13 @@ function renderGame(v) {
     cls: [p.id === v.me ? 'me' : '', p.id === v.turn && v.phase !== 'over' ? 'turn' : '', p.alive ? '' : 'out',
           v.phase !== 'action' && v.phase !== 'over' && v.waiting.includes(p.id) ? 'wait' : '', pd && pd.target === p.id ? 'target' : ''].join(' '),
     tag: !p.alive ? 'out' : (v.online && !v.online.includes(p.id) ? 'offline' : ''),
+    blink: v.phase === 'lose' && v.loser === p.id,
   })), v.me, centerText(v));
 
   h += `<div class="panel prompt">${renderPrompt(v, me, o)}</div>`;
   h += `<div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:8px">
      <b>Your cards</b><span class="coins" style="font-size:20px">🪙 ${me.coins}</span></div>
-     <div class="mycards">${me.cards.map((c, i) => cardHTML(c, o.lose && !c.dead ? 'pick' : '', `data-lose="${i}"`)).join('')}</div></div>`;
+     <div class="mycards">${me.cards.map((c, i) => cardHTML(c, [o.lose && o.loseFrom === v.me && !c.dead ? 'pick' : '', v.phase === 'lose' && v.loser === v.me && !c.dead ? 'blink' : ''].join(' '), `data-lose="${i}"`)).join('')}</div></div>`;
   h += `<div class="panel"><b>Table talk</b><div class="log" id="log">${v.log.map(l => `<div>${esc(l)}</div>`).join('')}</div></div>`;
   if (mode === 'host') h += `<details class="panel"><summary>Invite link (room ${esc(roomCode)})</summary>${shareBox()}</details>`;
   if (mode === 'host' && v.phase !== 'over') h += `<div class="small mute">Host tools: if someone disconnects and the game is stuck, <button id="nudge">Skip the stuck player</button></div>`;
@@ -555,7 +568,13 @@ function renderPrompt(v, me, o) {
       ${o.challenge ? `<button class="danger" data-resp="challenge">Challenge! 🤨</button>` : ''}
       ${o.blocks.map(r => `<button data-block="${r}">Block as ${ROLES[r].icon} ${ROLES[r].name}</button>`).join('')}</div>`;
   }
-  if (o.lose) return `<h3>You lose a card</h3><div class="mute">Tap one of your cards below to reveal and give it up.</div>`;
+  if (o.lose && o.loseFrom === v.me) return `<h3>You lose a card</h3><div class="mute">Tap one of your cards below to reveal and give it up.</div>`;
+  if (o.lose) {
+    const lp = v.players.find(p => p.id === o.loseFrom);
+    return `<h3>🎯 Pick one of ${esc(lp.name)}'s cards</h3><div class="mute small">You can't see them. Tap one and it gets revealed and thrown out.</div>
+      <div class="mycards" style="margin-top:8px">${lp.cards.map((c, i) => c.dead ? '' : `<div class="card cardback pick blink" data-pick="${i}"><div class="ic">❓</div></div>`).join('')}</div>`;
+  }
+  if (v.phase === 'lose' && v.loser === v.me) return `<h3>💀 You're losing a card</h3><div class="mute"><b>${esc(nameOf(v, v.chooser))}</b> is picking which of your cards goes. Fingers crossed.</div>`;
   if (o.keep) {
     const k = o.keep;
     return `<h3>Swap: keep ${k.keepN} card${k.keepN > 1 ? 's' : ''}</h3><div class="mycards">${k.options.map((r, i) =>
@@ -566,7 +585,7 @@ function renderPrompt(v, me, o) {
   const who = v.waiting.map(id => nameOf(v, id)).join(', ');
   let what = describePending(v);
   if (v.phase === 'action') what = `It's <b>${esc(nameOf(v, v.turn))}</b>'s turn.`;
-  if (v.phase === 'lose') what = (what ? what + '<br>' : '') + `<b>${esc(nameOf(v, v.loser))}</b> is choosing a card to lose.`;
+  if (v.phase === 'lose') what = (what ? what + '<br>' : '') + `<b>${esc(nameOf(v, v.chooser))}</b> is picking one of <b>${esc(nameOf(v, v.loser))}</b>'s cards.`;
   if (v.phase === 'exchange') what = `<b>${esc(nameOf(v, v.turn))}</b> is swapping cards.`;
   return `<h3>Waiting…</h3><div>${what}</div>${v.phase === 'respond' ? `<div class="small mute" style="margin-top:6px">Waiting on: ${esc(who)}</div>` : ''}`;
 }
@@ -583,7 +602,8 @@ function bindGame(v) {
   const c = document.getElementById('cancel'); if (c) c.onclick = () => { ui.picking = null; render(); };
   q('[data-resp]').forEach(b => b.onclick = () => sendMove({ a: b.dataset.resp }));
   q('[data-block]').forEach(b => b.onclick = () => sendMove({ a: 'block', role: b.dataset.block }));
-  if (v.options.lose) q('[data-lose]').forEach(el => el.onclick = () => {
+  q('[data-pick]').forEach(el => el.onclick = () => sendMove({ a: 'lose', idx: +el.dataset.pick }));
+  if (v.options.lose && v.options.loseFrom === v.me) q('[data-lose]').forEach(el => el.onclick = () => {
     const i = +el.dataset.lose; const card = v.players.find(p => p.id === v.me).cards[i];
     if (card.dead) return; if (confirm(`Give up your ${ROLES[card.role].name}?`)) sendMove({ a: 'lose', idx: i });
   });

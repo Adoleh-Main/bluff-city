@@ -13,7 +13,7 @@ for(let g=0;g<3000;g++){
     if(o.pass) moves.push({a:'pass'},{a:'pass'});
     if(o.challenge) moves.push({a:'challenge'});
     o.blocks.forEach(r=>moves.push({a:'block',role:r}));
-    if(o.lose) G.P(pid).cards.forEach((c,i)=>{if(!c.dead) moves.push({a:'lose',idx:i})});
+    if(o.lose) G.P(o.loseFrom).cards.forEach((c,i)=>{if(!c.dead) moves.push({a:'lose',idx:i})});
     if(o.keep){const ix=[...o.keep.options.keys()].sort(()=>Math.random()-.5).slice(0,o.keep.keepN); moves.push({a:'keep',keep:ix});}
     if(!moves.length) throw new Error('no moves '+G.phase+' '+JSON.stringify(o));
     if(Math.random()<0.05){G.nudge();continue;}

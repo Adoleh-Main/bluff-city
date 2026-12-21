@@ -71,7 +71,13 @@ details summary{cursor:pointer;font-weight:700}
 .seat .minicards{gap:3px;margin-top:4px}
 .seat .mc{height:24px;font-size:14px}
 .seat .tag{font-size:10px;color:var(--mute)}
-@media (prefers-reduced-motion:reduce){.turnbar.mine{animation:none}}
+.turnbar.danger{background:#c0392b;color:#fff;border-color:#fff4;animation:redglow 1s infinite alternate}
+.turnbar.danger small{color:#ffe1dd}
+@keyframes redglow{from{box-shadow:0 0 0 0 #ff3b2f00}to{box-shadow:0 4px 24px 2px #ff3b2fcc}}
+.blink{animation:blink .7s infinite alternate}
+@keyframes blink{from{box-shadow:0 0 0 3px #ffd54a,0 0 16px 4px #ffd54acc}to{box-shadow:0 0 0 3px #ffd54a00,0 0 0 0 #ffd54a00}}
+.cardback{background:repeating-linear-gradient(45deg,#3b2f55,#3b2f55 10px,#2d2442 10px,#2d2442 20px);border:2px solid #574a78;justify-content:center;font-size:40px}
+@media (prefers-reduced-motion:reduce){.turnbar.mine,.turnbar.danger,.blink{animation:none}.blink{box-shadow:0 0 0 3px #ffd54a}}
 
 </style>
 </head>
@@ -113,7 +119,7 @@ class Game {
     this.turn = Math.floor(this.rand() * this.players.length);
     this.log = [];
     this.phase = 'action';
-    this.pending = null; this.resp = null; this.loser = null; this.cont = null;
+    this.pending = null; this.resp = null; this.loser = null; this.chooser = null; this.cont = null;
     this.exchange = null; this.winner = null; this.seq = 0;
     this.say(`Game on! ${this.cur().name} goes first.`);
   }
@@ -146,8 +152,8 @@ class Game {
 
   // Host tool: make whoever the game is waiting on take a default move.
   nudge() {
-    if (this.phase === 'respond') { for (const id of [...this.resp.waiting]) { if (this.phase !== 'respond') break; this.say(`${this.P(id).name} was skipped (auto-allow).`); this.doPass(id); } }
-    else if (this.phase === 'lose') { const p = this.P(this.loser); this.doLose(p.id, this.aliveCards(p)[0]); }
+    if (this.phase === 'respond') { for (const id of [...this.resp.waiting]) { if (this.phase !== 'respond') break; this.say(`${this.P(id).name} was skipped.`); this.doPass(id); } }
+    else if (this.phase === 'lose') { const p = this.P(this.loser); this.doLose(this.chooser, this.aliveCards(p)[0]); }
     else if (this.phase === 'exchange') { this.doKeep(this.exchange.pid, [...Array(this.exchange.keepN).keys()]); }
     else if (this.phase === 'action') {
       const c = this.cur();
@@ -161,7 +167,7 @@ class Game {
     switch (this.phase) {
       case 'action': return [this.cur().id];
       case 'respond': return [...this.resp.waiting];
-      case 'lose': return [this.loser];
+      case 'lose': return [this.chooser];
       case 'exchange': return [this.exchange.pid];
       default: return [];
     }
@@ -187,8 +193,8 @@ class Game {
       } else if (this.resp.kind === 'block') {
         o.challenge = true;
       }
-    } else if (this.phase === 'lose' && this.loser === pid) {
-      o.lose = true;
+    } else if (this.phase === 'lose' && this.chooser === pid) {
+      o.lose = true; o.loseFrom = this.loser;
     } else if (this.phase === 'exchange' && this.exchange.pid === pid) {
       o.keep = { options: this.exchange.options.slice(), keepN: this.exchange.keepN };
     }
@@ -202,7 +208,7 @@ class Game {
         cards: p.cards.map(c => (p.id === pid || c.dead || this.phase === 'over') ? { role: c.role, dead: c.dead } : { hidden: true }) })),
       pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
       respKind: this.resp ? this.resp.kind : null,
-      waiting: this.waitingOn(), loser: this.loser, winner: this.winner,
+      waiting: this.waitingOn(), loser: this.loser, chooser: this.chooser, winner: this.winner,
       deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid),
     };
   }
@@ -219,9 +225,19 @@ class Game {
     p.coins -= A.cost;
     this.pending = { action, actor: pid, target: t ? t.id : null, block: null };
     const claim = A.claim ? ` (claims ${this.rn(A.claim)})` : '';
-    this.say(`${p.name} → ${A.name}${t ? ' on ' + t.name : ''}${claim}.`);
+    const tn = t ? t.name : '';
+    const said = {
+      wage: `${p.name} took a ${A.name}: +1 coin.`,
+      handout: `${p.name} is going for ${A.name} (+2 coins)…`,
+      racket: `${p.name} is taking ${A.name} (+3 coins)…`,
+      shakedown: `${p.name} is trying to steal from ${tn}…`,
+      hit: `${p.name} paid 3 coins to go after ${tn}…`,
+      swap: `${p.name} wants to swap cards…`,
+      takedown: `${p.name} paid 7 coins: ${A.name} on ${tn}!`,
+    }[action];
+    this.say(said);
     if (action === 'wage') { p.coins += 1; return this.endTurn(); }
-    if (action === 'takedown') return this.loseInfluence(t.id, () => this.endTurn());
+    if (action === 'takedown') return this.loseInfluence(t.id, () => this.endTurn(), pid);
     this.openRespond('action');
   }
 
@@ -244,7 +260,7 @@ class Game {
 
   allPassed() {
     const kind = this.resp.kind; this.resp = null;
-    if (kind === 'block') { this.say(`Block stands. ${ACTIONS[this.pending.action].name} is stopped.`); this.endTurn(); }
+    if (kind === 'block') { this.say(`The block worked. ${this.P(this.pending.actor).name} gets nothing.`); this.endTurn(); }
     else this.resolveAction();
   }
 
@@ -255,16 +271,16 @@ class Game {
     const kind = this.resp.kind; this.resp = null;
     if (kind === 'action') {
       const A = ACTIONS[this.pending.action];
-      this.say(`${challenger.name} challenges ${this.P(this.pending.actor).name}'s ${this.rn(A.claim)}!`);
+      this.say(`${challenger.name} doesn't believe ${this.P(this.pending.actor).name} and challenges!`);
       this.resolveChallenge(this.pending.actor, A.claim, pid, truthful => {
-        if (!truthful) { this.say(`${A.name} fails.`); return this.endTurn(); }
+        if (!truthful) { this.say(`${A.name} is cancelled.`); return this.endTurn(); }
         if (A.blockers && !A.anyoneBlocks) this.openRespond('blockOnly'); else this.resolveAction();
       });
     } else {
       const b = this.pending.block;
-      this.say(`${challenger.name} challenges ${this.P(b.by).name}'s ${this.rn(b.role)}!`);
+      this.say(`${challenger.name} doesn't believe ${this.P(b.by).name}'s block and challenges!`);
       this.resolveChallenge(b.by, b.role, pid, truthful => {
-        if (truthful) { this.say(`Block stands. ${ACTIONS[this.pending.action].name} is stopped.`); this.endTurn(); }
+        if (truthful) { this.say(`The block worked. ${this.P(this.pending.actor).name} gets nothing.`); this.endTurn(); }
         else this.resolveAction();
       });
     }
@@ -274,7 +290,7 @@ class Game {
     const o = this.options(pid);
     if (!o.blocks.includes(role)) throw new Error("You can't block with that.");
     this.pending.block = { by: pid, role };
-    this.say(`${this.P(pid).name} blocks, claiming ${this.rn(role)}.`);
+    this.say(`${this.P(pid).name} blocked it!`);
     this.resp = null;
     this.openRespond('block');
   }
@@ -283,35 +299,38 @@ class Game {
     const c = this.P(claimantId);
     const idx = this.roleIdx(c, role);
     if (idx >= 0) {
-      this.say(`${c.name} shows a real ${this.rn(role)}! ${this.P(challengerId).name} loses a card. ${c.name} shuffles it back and draws a new one.`);
+      this.say(`${c.name} was telling the truth! ${this.P(challengerId).name} loses a card. (${c.name} gets a fresh card.)`);
       this.deck.push(role); this.shuffle(); c.cards[idx].role = this.deck.pop();
-      this.loseInfluence(challengerId, () => cb(true));
+      this.loseInfluence(challengerId, () => cb(true), claimantId);
     } else {
-      this.say(`${c.name} was bluffing! No ${this.rn(role)}.`);
-      this.loseInfluence(claimantId, () => cb(false));
+      this.say(`${c.name} was bluffing! ${c.name} loses a card.`);
+      this.loseInfluence(claimantId, () => cb(false), challengerId);
     }
   }
 
-  loseInfluence(pid, cb) {
+  // by = the player who caused the loss; they pick (blindly) which face-down card goes
+  loseInfluence(pid, cb, by) {
     const p = this.P(pid);
     const live = this.aliveCards(p);
     if (live.length === 0) return cb();
     if (live.length === 1) { this.kill(p, live[0]); if (this.phase !== 'over') cb(); return; }
-    this.phase = 'lose'; this.loser = pid; this.cont = cb;
+    const ch = this.P(by);
+    this.phase = 'lose'; this.loser = pid; this.chooser = (ch && this.alive(ch) && ch !== p) ? ch.id : pid; this.cont = cb;
   }
 
   doLose(pid, idx) {
-    if (this.phase !== 'lose' || this.loser !== pid) throw new Error("You don't need to lose a card.");
-    const p = this.P(pid);
+    if (this.phase !== 'lose' || this.chooser !== pid) throw new Error("It's not your pick.");
+    const p = this.P(this.loser);
     if (!p.cards[idx] || p.cards[idx].dead) throw new Error('Pick one of your face-down cards.');
     const cb = this.cont; this.cont = null; this.loser = null;
+    this.chooser = null;
     this.kill(p, idx);
     if (this.phase !== 'over') cb();
   }
 
   kill(p, idx) {
     p.cards[idx].dead = true;
-    this.say(`${p.name} reveals and loses ${this.rn(p.cards[idx].role)}.${this.alive(p) ? '' : ` ${p.name} is out!`}`);
+    this.say(`${p.name} lost a card (${this.rn(p.cards[idx].role)}).${this.alive(p) ? '' : ` ${p.name} is out!`}`);
     if (!this.alive(p)) { this.deck.push(...[]); }
     const left = this.players.filter(q => this.alive(q));
     if (left.length === 1) { this.phase = 'over'; this.winner = left[0].id; this.pending = null; this.resp = null; this.say(`🏆 ${left[0].name} runs Bluff City!`); }
@@ -321,16 +340,16 @@ class Game {
     const pd = this.pending; const p = this.P(pd.actor); const t = pd.target ? this.P(pd.target) : null;
     if (!this.alive(p)) return this.endTurn();
     switch (pd.action) {
-      case 'handout': p.coins += 2; this.say(`${p.name} takes 2 coins.`); return this.endTurn();
-      case 'racket': p.coins += 3; this.say(`${p.name} takes 3 coins.`); return this.endTurn();
+      case 'handout': p.coins += 2; this.say(`${p.name} took ${ACTIONS.handout.name}: +2 coins.`); return this.endTurn();
+      case 'racket': p.coins += 3; this.say(`${p.name} took ${ACTIONS.racket.name}: +3 coins.`); return this.endTurn();
       case 'shakedown': {
         if (!this.alive(t)) return this.endTurn();
         const n = Math.min(2, t.coins); t.coins -= n; p.coins += n;
-        this.say(`${p.name} steals ${n} coin${n === 1 ? '' : 's'} from ${t.name}.`); return this.endTurn();
+        this.say(`${p.name} stole ${n} coin${n === 1 ? '' : 's'} from ${t.name}.`); return this.endTurn();
       }
       case 'hit':
         if (!this.alive(t)) return this.endTurn();
-        return this.loseInfluence(t.id, () => this.endTurn());
+        return this.loseInfluence(t.id, () => this.endTurn(), p.id);
       case 'swap': {
         const live = this.aliveCards(p);
         const drawn = [this.deck.pop(), this.deck.pop()];
@@ -351,7 +370,7 @@ class Game {
     ex.slots.forEach((slot, k) => { p.cards[slot].role = ex.options[keep[k]]; });
     ex.options.forEach((r, i) => { if (!keep.includes(i)) this.deck.push(r); });
     this.shuffle();
-    this.say(`${p.name} swaps cards with the deck.`);
+    this.say(`${p.name} swapped cards with the deck.`);
     this.exchange = null;
     this.endTurn();
   }
@@ -744,7 +763,7 @@ function seatsHTML(people, meId, centerHTML) {
   const seats = people.map((p, k) => {
     const i = (k - start + n) % n; const ang = Math.PI / 2 + i * 2 * Math.PI / n;
     const x = 50 + 40 * Math.cos(ang), y = 50 + 41 * Math.sin(ang);
-    const cards = p.cards ? `<div class="minicards">${p.cards.map(c => c.hidden ? `<div class="mc hidden"></div>` :
+    const cards = p.cards ? `<div class="minicards">${p.cards.map(c => c.hidden ? `<div class="mc hidden ${p.blink ? 'blink' : ''}"></div>` :
       `<div class="mc ${c.dead ? 'dead' : ''}" style="background:${ROLES[c.role].color}" title="${ROLES[c.role].name}">${ROLES[c.role].icon}</div>`).join('')}</div>` : '';
     return `<div class="seat ${p.cls || ''}" style="left:${x}%;top:${y}%">
       <div class="sn">${p.id === meId ? '⭐ ' : ''}${esc(p.name)}</div>
@@ -755,6 +774,12 @@ function seatsHTML(people, meId, centerHTML) {
 
 function turnBar(v, me, o) {
   if (v.phase === 'over') return `<div class="turnbar win">🏆 ${esc(nameOf(v, v.winner))} wins!</div>`;
+  if (v.phase === 'lose' && v.loser === v.me && v.chooser !== v.me)
+    return `<div class="turnbar danger">💀 YOU'RE LOSING A CARD<small>${esc(nameOf(v, v.chooser))} is picking which one</small></div>`;
+  if (v.phase === 'lose' && v.chooser === v.me && v.loser !== v.me)
+    return `<div class="turnbar mine">🎯 PICK A CARD<small>Take one of ${esc(nameOf(v, v.loser))}'s cards</small></div>`;
+  if (v.phase === 'lose' && v.loser === v.me)
+    return `<div class="turnbar danger">💀 LOSE A CARD<small>Tap one of your cards</small></div>`;
   const needMe = me.alive && v.waiting.includes(v.me);
   if (needMe) {
     const t = { action: ['🔥 YOUR TURN', 'Pick a move below'], respond: ['⚡ YOUR CALL', 'Allow, challenge or block'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
@@ -763,14 +788,14 @@ function turnBar(v, me, o) {
   const who = esc(nameOf(v, v.turn));
   let sub = !me.alive ? "You're out. Watching the table." : '';
   if (v.phase === 'respond') sub = 'Waiting on ' + esc(v.waiting.map(id => nameOf(v, id)).join(', '));
-  if (v.phase === 'lose') sub = esc(nameOf(v, v.loser)) + ' is losing a card';
+  if (v.phase === 'lose') sub = esc(nameOf(v, v.chooser)) + ' is picking one of ' + esc(nameOf(v, v.loser)) + "'s cards";
   return `<div class="turnbar">⏳ ${who}'s turn${sub ? `<small>${sub}</small>` : ''}</div>`;
 }
 
 function centerText(v) {
   if (v.phase === 'over') return `<b>🏆 ${esc(nameOf(v, v.winner))}</b><div>runs Bluff City!</div>`;
   let c = v.pending ? describePending(v) : `<b>${esc(nameOf(v, v.turn))}</b> is choosing a move…`;
-  if (v.phase === 'lose') c += `<div style="margin-top:4px"><b>${esc(nameOf(v, v.loser))}</b> loses a card</div>`;
+  if (v.phase === 'lose') c += `<div style="margin-top:4px">💀 <b>${esc(nameOf(v, v.loser))}</b> loses a card</div>`;
   if (v.phase === 'exchange') c = `<b>${esc(nameOf(v, v.turn))}</b> is swapping cards…`;
   return c + `<div class="deck">🂠 deck ${v.deckCount}</div>`;
 }
@@ -799,12 +824,13 @@ function renderGame(v) {
     cls: [p.id === v.me ? 'me' : '', p.id === v.turn && v.phase !== 'over' ? 'turn' : '', p.alive ? '' : 'out',
           v.phase !== 'action' && v.phase !== 'over' && v.waiting.includes(p.id) ? 'wait' : '', pd && pd.target === p.id ? 'target' : ''].join(' '),
     tag: !p.alive ? 'out' : (v.online && !v.online.includes(p.id) ? 'offline' : ''),
+    blink: v.phase === 'lose' && v.loser === p.id,
   })), v.me, centerText(v));
 
   h += `<div class="panel prompt">${renderPrompt(v, me, o)}</div>`;
   h += `<div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:8px">
      <b>Your cards</b><span class="coins" style="font-size:20px">🪙 ${me.coins}</span></div>
-     <div class="mycards">${me.cards.map((c, i) => cardHTML(c, o.lose && !c.dead ? 'pick' : '', `data-lose="${i}"`)).join('')}</div></div>`;
+     <div class="mycards">${me.cards.map((c, i) => cardHTML(c, [o.lose && o.loseFrom === v.me && !c.dead ? 'pick' : '', v.phase === 'lose' && v.loser === v.me && !c.dead ? 'blink' : ''].join(' '), `data-lose="${i}"`)).join('')}</div></div>`;
   h += `<div class="panel"><b>Table talk</b><div class="log" id="log">${v.log.map(l => `<div>${esc(l)}</div>`).join('')}</div></div>`;
   if (mode === 'host') h += `<details class="panel"><summary>Invite link (room ${esc(roomCode)})</summary>${shareBox()}</details>`;
   if (mode === 'host' && v.phase !== 'over') h += `<div class="small mute">Host tools: if someone disconnects and the game is stuck, <button id="nudge">Skip the stuck player</button></div>`;
@@ -839,7 +865,13 @@ function renderPrompt(v, me, o) {
       ${o.challenge ? `<button class="danger" data-resp="challenge">Challenge! 🤨</button>` : ''}
       ${o.blocks.map(r => `<button data-block="${r}">Block as ${ROLES[r].icon} ${ROLES[r].name}</button>`).join('')}</div>`;
   }
-  if (o.lose) return `<h3>You lose a card</h3><div class="mute">Tap one of your cards below to reveal and give it up.</div>`;
+  if (o.lose && o.loseFrom === v.me) return `<h3>You lose a card</h3><div class="mute">Tap one of your cards below to reveal and give it up.</div>`;
+  if (o.lose) {
+    const lp = v.players.find(p => p.id === o.loseFrom);
+    return `<h3>🎯 Pick one of ${esc(lp.name)}'s cards</h3><div class="mute small">You can't see them. Tap one and it gets revealed and thrown out.</div>
+      <div class="mycards" style="margin-top:8px">${lp.cards.map((c, i) => c.dead ? '' : `<div class="card cardback pick blink" data-pick="${i}"><div class="ic">❓</div></div>`).join('')}</div>`;
+  }
+  if (v.phase === 'lose' && v.loser === v.me) return `<h3>💀 You're losing a card</h3><div class="mute"><b>${esc(nameOf(v, v.chooser))}</b> is picking which of your cards goes. Fingers crossed.</div>`;
   if (o.keep) {
     const k = o.keep;
     return `<h3>Swap: keep ${k.keepN} card${k.keepN > 1 ? 's' : ''}</h3><div class="mycards">${k.options.map((r, i) =>
@@ -850,7 +882,7 @@ function renderPrompt(v, me, o) {
   const who = v.waiting.map(id => nameOf(v, id)).join(', ');
   let what = describePending(v);
   if (v.phase === 'action') what = `It's <b>${esc(nameOf(v, v.turn))}</b>'s turn.`;
-  if (v.phase === 'lose') what = (what ? what + '<br>' : '') + `<b>${esc(nameOf(v, v.loser))}</b> is choosing a card to lose.`;
+  if (v.phase === 'lose') what = (what ? what + '<br>' : '') + `<b>${esc(nameOf(v, v.chooser))}</b> is picking one of <b>${esc(nameOf(v, v.loser))}</b>'s cards.`;
   if (v.phase === 'exchange') what = `<b>${esc(nameOf(v, v.turn))}</b> is swapping cards.`;
   return `<h3>Waiting…</h3><div>${what}</div>${v.phase === 'respond' ? `<div class="small mute" style="margin-top:6px">Waiting on: ${esc(who)}</div>` : ''}`;
 }
@@ -867,7 +899,8 @@ function bindGame(v) {
   const c = document.getElementById('cancel'); if (c) c.onclick = () => { ui.picking = null; render(); };
   q('[data-resp]').forEach(b => b.onclick = () => sendMove({ a: b.dataset.resp }));
   q('[data-block]').forEach(b => b.onclick = () => sendMove({ a: 'block', role: b.dataset.block }));
-  if (v.options.lose) q('[data-lose]').forEach(el => el.onclick = () => {
+  q('[data-pick]').forEach(el => el.onclick = () => sendMove({ a: 'lose', idx: +el.dataset.pick }));
+  if (v.options.lose && v.options.loseFrom === v.me) q('[data-lose]').forEach(el => el.onclick = () => {
     const i = +el.dataset.lose; const card = v.players.find(p => p.id === v.me).cards[i];
     if (card.dead) return; if (confirm(`Give up your ${ROLES[card.role].name}?`)) sendMove({ a: 'lose', idx: i });
   });

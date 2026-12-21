@@ -38,6 +38,7 @@ button:disabled{opacity:.35;cursor:not-allowed}
 .card .rn{font-family:Georgia,serif;font-size:20px;font-weight:700;letter-spacing:.04em}
 .card .pw{font-size:12px;margin-top:6px;opacity:.9}
 .card.dead{filter:grayscale(1);opacity:.45}
+.card.full{padding:0;border-color:rgba(255,215,120,.35);aspect-ratio:429/600}
 .card.dead::after{content:"LOST";position:absolute;top:44%;left:0;right:0;font-weight:900;font-size:26px;color:#fff;transform:rotate(-18deg);letter-spacing:.2em}
 .card.pick{cursor:pointer;outline:3px dashed transparent}
 .card.pick:hover{outline-color:#fff6}
@@ -80,6 +81,7 @@ body.ingame #app{flex:1;display:flex;flex-direction:column;min-height:0}
 .handbar .coins{font-size:18px}
 .hand{display:flex;justify-content:center;gap:12px;padding:4px 0 2px}
 .hand .card.hc{width:min(38vw,150px);min-height:0;height:clamp(140px,24vh,210px);padding:6px;transform:rotate(var(--r));transition:transform .2s}
+.hand .card.hc.full{width:auto;padding:0}
 .hand .card.hc .ic{margin:2px 0}
 .hand .card.hc .ic .art{width:min(22vw,80px);height:min(22vw,80px)}
 .hand .card.hc .rn{font-size:17px}
@@ -810,6 +812,8 @@ function renderInner() {
 const nameOf = (v, id) => { const p = v.players.find(p => p.id === id); return p ? p.name : '?'; };
 function cardHTML(c, extra = '', attrs = '') {
   const R = ROLES[c.role];
+  const full = (typeof CARD_PICS !== 'undefined') && CARD_PICS[c.role];
+  if (full) return `<div class="card full ${c.dead ? 'dead' : ''} ${extra}" ${attrs} title="${esc(R.name)}"><img src="${esc(full)}" alt="${esc(R.name)}" style="width:100%;height:100%;object-fit:cover;border-radius:12px;display:block"></div>`;
   return `<div class="card ${c.dead ? 'dead' : ''} ${extra}" ${attrs} style="background:linear-gradient(160deg,${R.color},#15121b 120%)">
     <div class="ic">${art(c.role, 88)}</div><div class="rn">${R.name}</div><div class="pw">${esc(R.power)}</div><div class="pw">${esc(R.block)}</div></div>`;
 }

@@ -110,7 +110,11 @@ body.ingame #app{flex:1;display:flex;flex-direction:column;min-height:0}
 .fxs{position:fixed;transform:translate(-50%,-50%);font-size:34px;line-height:1;will-change:transform}
 .fxs.coin{font-size:26px}
 .fxs.hand{font-size:44px}
-.fxs.blade{font-size:40px}
+.fxs.gunfx{font-size:44px}
+.gun{display:inline-block}
+.fxs.muzzle{font-size:26px}
+.fxs.impact{font-size:46px}
+.fxs.tracer{height:3px;border-radius:3px;background:linear-gradient(90deg,#fff0,#fff7c2 60%,#ffd54a);box-shadow:0 0 8px #ffd54a}
 .fxs.slash{width:150px;height:7px;border-radius:7px;background:linear-gradient(90deg,transparent,#fff 20%,#ff3b2f 60%,transparent);box-shadow:0 0 14px #ff3b2f}
 .fxs.rub{font-size:40px;display:flex;gap:0}
 .rubL{display:inline-block;animation:rubL .18s infinite alternate}.rubR{display:inline-block;animation:rubR .18s infinite alternate}
@@ -1083,13 +1087,23 @@ function playFx(e) {
         h.style.left = T.x + 'px'; h.style.top = T.y + 'px'; coinsFly(T, P, e.n || 1); back.onfinish = () => h.remove(); };
       return 1300;
     }
-    case 'slash': {      // blade flies at the target and slashes across it
-      const k = sprite('🗡️', P, 'blade'); const f = fly(k, P, T, 380, { arc: 10, rot: e.big ? 540 : 200, s1: 1.5 });
-      f.onfinish = () => { k.remove();
-        const s = sprite('', T, 'slash'); s.animate([{ transform: 'translate(-50%,-50%) rotate(-35deg) scaleX(0)', opacity: 1 }, { transform: 'translate(-50%,-50%) rotate(-35deg) scaleX(1)', opacity: 1, offset: .35 }, { transform: 'translate(-50%,-50%) rotate(-35deg) scaleX(1)', opacity: 0 }], { duration: 700, fill: 'forwards' });
-        if (e.big) { const s2 = sprite('', T, 'slash'); s2.animate([{ transform: 'translate(-50%,-50%) rotate(35deg) scaleX(0)', opacity: 1 }, { transform: 'translate(-50%,-50%) rotate(35deg) scaleX(1)', opacity: 1, offset: .35 }, { transform: 'translate(-50%,-50%) rotate(35deg) scaleX(1)', opacity: 0 }], { duration: 700, delay: 150, fill: 'forwards' }); setTimeout(() => s2.remove(), 900); }
-        setTimeout(() => s.remove(), 750); shake(e.t); };
-      return 1100;
+    case 'slash': {      // gunshot: pistol aims from the shooter, bullet streaks across, muzzle flash and hit on the target
+      const ang = Math.atan2(T.y - P.y, T.x - P.x) * 180 / Math.PI;
+      const gun = sprite('<div class="gun">🔫</div>', P, 'gunfx');
+      gun.firstChild.style.transform = `rotate(${ang}deg) scaleX(-1)`;
+      gun.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.5)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.2)', offset: .2 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.2)', offset: .85 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], { duration: e.big ? 1500 : 1100, fill: 'forwards' });
+      setTimeout(() => gun.remove(), e.big ? 1550 : 1150);
+      const shots = e.big ? 3 : 1;
+      for (let i = 0; i < shots; i++) setTimeout(() => {
+        gun.firstChild.animate([{ translate: '0 0' }, { translate: `${-Math.cos(ang * Math.PI / 180) * 8}px ${-Math.sin(ang * Math.PI / 180) * 8}px` }, { translate: '0 0' }], { duration: 140 });
+        const flash = sprite('💥', { x: P.x + Math.cos(ang * Math.PI / 180) * 28, y: P.y + Math.sin(ang * Math.PI / 180) * 28 }, 'muzzle');
+        flash.animate([{ opacity: 1, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.3)' }], { duration: 220, fill: 'forwards' }); setTimeout(() => flash.remove(), 240);
+        const dist = Math.hypot(T.x - P.x, T.y - P.y);
+        const tr = sprite('', P, 'tracer'); tr.style.width = dist + 'px'; tr.style.transformOrigin = '0 50%';
+        tr.animate([{ transform: `translate(0,-50%) rotate(${ang}deg) scaleX(0)`, opacity: 1 }, { transform: `translate(0,-50%) rotate(${ang}deg) scaleX(1)`, opacity: 1, offset: .5 }, { transform: `translate(0,-50%) rotate(${ang}deg) scaleX(1)`, opacity: 0 }], { duration: 260, fill: 'forwards' }); setTimeout(() => tr.remove(), 280);
+        setTimeout(() => { const hit = sprite('💥', T, 'impact'); hit.animate([{ opacity: 1, transform: 'translate(-50%,-50%) scale(.4)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.4)', offset: .4 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1.6)' }], { duration: 450, fill: 'forwards' }); setTimeout(() => hit.remove(), 470); shake(e.t); }, 130);
+      }, 350 + i * 320);
+      return e.big ? 1600 : 1200;
     }
     case 'lose': {       // the lost card gets thrown face-up onto the table
       const R = ROLES[e.role] || { color: '#555', name: '?' };

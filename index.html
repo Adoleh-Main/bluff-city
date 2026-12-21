@@ -183,6 +183,7 @@ const ACTIONS = {
 };
 const ROLE_KEYS = Object.keys(ROLES);
 const RESPOND_SECONDS = 10;   // time everyone gets to allow / challenge / block
+const TURN_SECONDS = 60;      // time to pick a move; after that you automatically take 1 coin
 
 class Game {
   constructor(players, rand = Math.random) {
@@ -199,6 +200,7 @@ class Game {
     this.pending = null; this.resp = null; this.loser = null; this.chooser = null; this.cont = null;
     this.exchange = null; this.winner = null; this.seq = 0; this.fxList = []; this.fxN = 0;
     this.say(`Game on! ${this.cur().name} goes first.`);
+    this.turnDeadline = Date.now() + TURN_SECONDS * 1000;
   }
   shuffle() { const d = this.deck; for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } }
   fx(kind, o = {}) { this.fxList.push({ id: ++this.fxN, kind, ...o }); if (this.fxList.length > 12) this.fxList.shift(); }
@@ -243,6 +245,13 @@ class Game {
 
   // Host calls this often: when the answer window runs out, everyone still thinking allows it.
   tick() {
+    if (this.phase === 'action' && this.turnDeadline && Date.now() >= this.turnDeadline) {
+      const c = this.cur();
+      if (c.coins >= 10) { const t = this.players.find(p => p !== c && this.alive(p)); this.say(`⏱ Time's up for ${c.name}.`); this.doAction(c.id, 'takedown', t.id); }
+      else { this.say(`⏱ Time's up for ${c.name}.`); this.doAction(c.id, 'wage'); }
+      this.seq++;
+      return true;
+    }
     if (this.phase !== 'respond' || !this.resp || Date.now() < this.resp.deadline) return false;
     this.say(`⏱ Time's up: ${this.resp.waiting.map(id => this.P(id).name).join(', ')} allowed it.`);
     for (const id of [...this.resp.waiting]) { if (this.phase !== 'respond') break; this.doPass(id); }
@@ -295,6 +304,7 @@ class Game {
         cards: p.cards.map(c => (p.id === pid || c.dead || this.phase === 'over') ? { role: c.role, dead: c.dead } : { hidden: true }) })),
       pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
       respKind: this.resp ? this.resp.kind : null, respLeft: this.resp ? Math.max(0, this.resp.deadline - Date.now()) : null,
+      turnLeft: this.phase === 'action' && this.turnDeadline ? Math.max(0, this.turnDeadline - Date.now()) : null,
       waiting: this.waitingOn(), loser: this.loser, chooser: this.chooser, winner: this.winner,
       deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid), fx: this.fxList.slice(-8),
     };
@@ -475,6 +485,7 @@ class Game {
     for (let k = 0; k < n; k++) { i = (i + 1) % n; if (this.alive(this.players[i])) break; }
     this.turn = i;
     this.phase = 'action';
+    this.turnDeadline = Date.now() + TURN_SECONDS * 1000;
   }
 }
 if (typeof module !== 'undefined') module.exports = { Game, ROLES, ACTIONS };</script>
@@ -913,7 +924,7 @@ function hostBroadcast(quiet) {
   if (quiet) return;
   const v = host.game ? host.game.view(myToken) : lobbyView();
   v.online = online; v.chat = host.chat; v.typing = typingNames(myToken);
-  v._dl = v.respLeft != null ? Date.now() + v.respLeft : null;
+  v._dl = v.respLeft != null ? Date.now() + v.respLeft : v.turnLeft != null ? Date.now() + v.turnLeft : null;
   lastView = v; render();
 }
 
@@ -983,12 +994,12 @@ async function clientOnMqtt(topic, msg) {
     lastHeard = Date.now();
     if (inner.t === 'state') {
       if (lastView && inner.view.n < lastView.n) return;   // out-of-order older update
-      const raw = JSON.stringify({ ...inner.view, respLeft: inner.view.respLeft != null ? 1 : null });
+      const raw = JSON.stringify({ ...inner.view, respLeft: inner.view.respLeft != null ? 1 : null, turnLeft: inner.view.turnLeft != null ? 1 : null });
       if (netStatus) netStatus = '';
       else if (raw === lastRaw) return;      // heartbeat with nothing new
       lastRaw = raw;
       if (!lastView || inner.view.seq !== lastView.seq || !!inner.view.lobby !== !!lastView.lobby) { ui.picking = null; ui.handOpen = false; if (!(inner.view.options && inner.view.options.keep)) ui.keep = []; }
-      inner.view._dl = inner.view.respLeft != null ? Date.now() + inner.view.respLeft : null;
+      inner.view._dl = inner.view.respLeft != null ? Date.now() + inner.view.respLeft : inner.view.turnLeft != null ? Date.now() + inner.view.turnLeft : null;
       lastView = inner.view; render();
     }
     if (inner.t === 'err') { if (!lastView) { netStatus = inner.msg; render(); } else alert(inner.msg); }
@@ -1147,13 +1158,14 @@ function turnBar(v, me, o) {
     return `<div class="turnbar danger">💀 LOSE A CARD<small>Tap one of your cards</small></div>`;
   const needMe = me.alive && v.waiting.includes(v.me);
   if (needMe) {
-    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move'], respond: ['⚡ YOUR CALL', 'Allow, challenge or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
+    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move · ⏱ <span class="cd"></span>s'], respond: ['⚡ YOUR CALL', 'Allow, challenge or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
     return `<div class="turnbar mine">${t[0]}<small>${t[1]}</small></div>`;
   }
   const who = esc(nameOf(v, v.turn));
   let sub = !me.alive ? "You're out. Watching the table." : '';
   if (v.phase === 'respond') sub = 'Waiting on ' + esc(v.waiting.map(id => nameOf(v, id)).join(', ')) + ' · ⏱ <span class="cd"></span>s';
   if (v.phase === 'lose') sub = esc(nameOf(v, v.chooser)) + ' is picking one of ' + esc(nameOf(v, v.loser)) + "'s cards";
+  if (v.phase === 'action' && !sub) sub = '⏱ <span class="cd"></span>s to move';
   return `<div class="turnbar">⏳ ${who}'s turn${sub ? `<small>${sub}</small>` : ''}</div>`;
 }
 
@@ -1258,7 +1270,7 @@ function renderPrompt(v, me, o) {
       return `<h3>${A.name}: pick a target</h3><div class="row">${v.players.filter(p => p.id !== v.me && p.alive).map(p =>
         `<button class="danger" data-target="${esc(p.id)}">${esc(p.name)} · 🪙${p.coins}</button>`).join('')}</div><button id="cancel">Back</button>`;
     }
-    return `<h3>Your turn. What's the move?</h3>${me.coins >= 10 ? '<div class="small" style="color:var(--gold)">10+ coins: you must play DIE.</div>' : ''}
+    return `<h3>Your turn. What's the move? <span class="timer">⏱ <span class="cd">${Math.ceil((v.turnLeft || 0) / 1000)}</span>s</span></h3>${me.coins >= 10 ? '<div class="small" style="color:var(--gold)">10+ coins: you must play DIE.</div>' : ''}
       <div class="row">${o.actions.map(a => { const A = ACTIONS[a.key];
         return `<button data-act="${a.key}" ${a.ok ? '' : 'disabled'} title="${esc(A.desc)}">${art(a.key, 26)}${A.name}${A.cost ? ` ($${A.cost})` : ''}</button>`; }).join('')}</div>
       <div class="small mute">Tip: claimed moves work whether or not you hold the card. That's the bluff.</div>`;

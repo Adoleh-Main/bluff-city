@@ -19,6 +19,7 @@ const ACTIONS = {
 };
 const ROLE_KEYS = Object.keys(ROLES);
 const RESPOND_SECONDS = 10;   // time everyone gets to allow / challenge / block
+const TURN_SECONDS = 60;      // time to pick a move; after that you automatically take 1 coin
 
 class Game {
   constructor(players, rand = Math.random) {
@@ -35,6 +36,7 @@ class Game {
     this.pending = null; this.resp = null; this.loser = null; this.chooser = null; this.cont = null;
     this.exchange = null; this.winner = null; this.seq = 0; this.fxList = []; this.fxN = 0;
     this.say(`Game on! ${this.cur().name} goes first.`);
+    this.turnDeadline = Date.now() + TURN_SECONDS * 1000;
   }
   shuffle() { const d = this.deck; for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } }
   fx(kind, o = {}) { this.fxList.push({ id: ++this.fxN, kind, ...o }); if (this.fxList.length > 12) this.fxList.shift(); }
@@ -79,6 +81,13 @@ class Game {
 
   // Host calls this often: when the answer window runs out, everyone still thinking allows it.
   tick() {
+    if (this.phase === 'action' && this.turnDeadline && Date.now() >= this.turnDeadline) {
+      const c = this.cur();
+      if (c.coins >= 10) { const t = this.players.find(p => p !== c && this.alive(p)); this.say(`⏱ Time's up for ${c.name}.`); this.doAction(c.id, 'takedown', t.id); }
+      else { this.say(`⏱ Time's up for ${c.name}.`); this.doAction(c.id, 'wage'); }
+      this.seq++;
+      return true;
+    }
     if (this.phase !== 'respond' || !this.resp || Date.now() < this.resp.deadline) return false;
     this.say(`⏱ Time's up: ${this.resp.waiting.map(id => this.P(id).name).join(', ')} allowed it.`);
     for (const id of [...this.resp.waiting]) { if (this.phase !== 'respond') break; this.doPass(id); }
@@ -131,6 +140,7 @@ class Game {
         cards: p.cards.map(c => (p.id === pid || c.dead || this.phase === 'over') ? { role: c.role, dead: c.dead } : { hidden: true }) })),
       pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
       respKind: this.resp ? this.resp.kind : null, respLeft: this.resp ? Math.max(0, this.resp.deadline - Date.now()) : null,
+      turnLeft: this.phase === 'action' && this.turnDeadline ? Math.max(0, this.turnDeadline - Date.now()) : null,
       waiting: this.waitingOn(), loser: this.loser, chooser: this.chooser, winner: this.winner,
       deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid), fx: this.fxList.slice(-8),
     };
@@ -311,6 +321,7 @@ class Game {
     for (let k = 0; k < n; k++) { i = (i + 1) % n; if (this.alive(this.players[i])) break; }
     this.turn = i;
     this.phase = 'action';
+    this.turnDeadline = Date.now() + TURN_SECONDS * 1000;
   }
 }
 if (typeof module !== 'undefined') module.exports = { Game, ROLES, ACTIONS };

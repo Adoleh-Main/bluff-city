@@ -209,7 +209,7 @@ class Game {
     const c = this.P(claimantId);
     const idx = this.roleIdx(c, role);
     if (idx >= 0) {
-      this.say(`${c.name} was telling the truth! ${this.P(challengerId).name} loses a card. (${c.name} gets a fresh card.)`);
+      this.say(`${c.name} was telling the truth and shows a real ${this.rn(role)}! ${this.P(challengerId).name} loses a card. ${c.name} shuffles the ${this.rn(role)} back and draws a new card.`);
       this.deck.push(role); this.shuffle(); c.cards[idx].role = this.deck.pop();
       this.loseInfluence(challengerId, () => cb(true), claimantId);
     } else {

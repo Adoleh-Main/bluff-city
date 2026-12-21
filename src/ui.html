@@ -94,6 +94,19 @@ button{display:inline-flex;align-items:center;gap:6px}
 </div>
 <script>/*ENGINE*/</script>
 <script>
+// ===== YOUR OWN PICTURES =====
+// To use your own picture, upload it to the "pics" folder of the repo and put its file name here,
+// for example  tycoon: 'pics/banker.png'.  Leave '' to keep the drawn picture.
+const PICS = {
+  wage: '',        // 1 Coin
+  handout: '',     // Medium Wage
+  tycoon: '',      // Tycoon card + Interest
+  smuggler: '',    // Sori card + Give Me That Shit
+  hitman: '',      // Hitman card + Eliminate
+  bodyguard: '',   // Bodyguard card
+  fixer: '',       // Exchange card + Swap
+  takedown: '',    // DIE
+};
 // ===== Character pictures (inline SVG, original cartoon art) =====
 const SKIN = '#e9b48a', INK = '#1c1a22';
 const head = (extra = '') => `<rect x="44" y="56" width="12" height="10" fill="${SKIN}"/><circle cx="50" cy="40" r="19" fill="${SKIN}"/>${extra}`;
@@ -153,7 +166,10 @@ const ART = {
 ART.racket = ART.tycoon; ART.shakedown = ART.smuggler; ART.hit = ART.hitman; ART.swap = ART.fixer;
 
 const ART_DEFS = `<defs><pattern id="stripes" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="5" fill="#f2f2f2"/><rect y="5" width="10" height="5" fill="#222"/></pattern></defs>`;
+const PIC_ALIAS = { racket: 'tycoon', shakedown: 'smuggler', hit: 'hitman', swap: 'fixer' };
 function art(key, size = 24) {
+  const pic = PICS[PIC_ALIAS[key] || key];
+  if (pic) return `<img class="art" src="${esc(pic)}" width="${size}" height="${size}" alt="" style="object-fit:cover;border-radius:${Math.round(size / 5)}px">`;
   const a = ART[key]; if (!a) return '';
   return `<svg class="art" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">${ART_DEFS}${a}</svg>`;
 }

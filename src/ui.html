@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Bluff City</title>
+<style>
+:root{--bg:#14121a;--panel:#1f1c28;--line:#34303f;--text:#f1ece2;--mute:#a59fb3;--gold:#e8b84a;--red:#e05a4f;--green:#4cc38a}
+*{box-sizing:border-box}
+html{background:#14121a}
+body{margin:0;background:radial-gradient(circle at 50% -20%,#2c2540,#14121a 60%) fixed;color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+.wrap{max-width:720px;margin:0 auto;padding:12px 12px 40px}
+h1{font-family:Georgia,serif;letter-spacing:.06em;margin:.2em 0;font-size:30px;color:var(--gold);text-align:center}
+.sub{text-align:center;color:var(--mute);margin-bottom:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#120f18;color:var(--text);font-size:16px}
+button{font:inherit;border:0;border-radius:10px;padding:11px 14px;margin:4px 4px 4px 0;background:#3a3350;color:var(--text);cursor:pointer;font-weight:600}
+button.primary{background:var(--gold);color:#1a1405}
+button.danger{background:var(--red)}
+button.good{background:var(--green);color:#06210f}
+button:disabled{opacity:.35;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mute{color:var(--mute)}
+.small{font-size:12px}
+.players{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.pl{background:#17141e;border:1px solid var(--line);border-radius:12px;padding:8px}
+.pl.turn{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.pl.out{opacity:.45}
+.pl .nm{font-weight:700;display:flex;justify-content:space-between;gap:4px}
+.coins{color:var(--gold);font-weight:700;white-space:nowrap}
+.minicards{display:flex;gap:4px;margin-top:6px}
+.mc{flex:1;height:34px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;text-align:center;padding:2px}
+.mc.hidden{background:repeating-linear-gradient(45deg,#3b2f55,#3b2f55 6px,#2d2442 6px,#2d2442 12px);border:1px solid #574a78}
+.mc.dead{text-decoration:line-through;opacity:.7}
+.mycards{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.card{width:140px;min-height:190px;border-radius:14px;padding:10px;display:flex;flex-direction:column;align-items:center;text-align:center;border:2px solid rgba(255,255,255,.15);position:relative}
+.card .ic{font-size:46px;margin:10px 0 4px}
+.card .rn{font-family:Georgia,serif;font-size:20px;font-weight:700;letter-spacing:.04em}
+.card .pw{font-size:12px;margin-top:6px;opacity:.9}
+.card.dead{filter:grayscale(1);opacity:.45}
+.card.dead::after{content:"LOST";position:absolute;top:44%;left:0;right:0;font-weight:900;font-size:26px;color:#fff;transform:rotate(-18deg);letter-spacing:.2em}
+.card.pick{cursor:pointer;outline:3px dashed transparent}
+.card.pick:hover{outline-color:#fff6}
+.card.sel{outline:3px solid var(--gold)}
+.prompt{border-color:var(--gold)}
+.prompt h3{margin:0 0 6px}
+.log{max-height:220px;overflow:auto;font-size:13px;color:#d8d2c6}
+.log div{padding:3px 0;border-bottom:1px solid #2a2635}
+.code{font-family:ui-monospace,monospace;font-size:22px;letter-spacing:.2em;color:var(--gold)}
+.ref td{padding:4px 6px;vertical-align:top;border-bottom:1px solid #2a2635;font-size:13px}
+.banner{padding:8px 12px;border-radius:10px;background:#3a2020;color:#ffd5d0;margin:8px 0}
+.win{font-size:24px;text-align:center;font-family:Georgia,serif;color:var(--gold)}
+details summary{cursor:pointer;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BLUFF CITY</h1>
+  <div class="sub">Lie, cheat, and run the town.</div>
+  <div id="app"></div>
+  <details class="panel"><summary>How to play</summary><div id="rules"></div></details>
+</div>
+<script>/*PEERJS*/</script>
+<script>/*ENGINE*/</script>
+<script>
+const $app = document.getElementById('app');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PREFIX = 'bluffcity-v1-';
+const params = new URLSearchParams(location.search);
+let roomParam = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+let myToken = localStorage.getItem('bc_token'); if (!myToken) { myToken = Math.random().toString(36).slice(2, 10); localStorage.setItem('bc_token', myToken); }
+let myName = localStorage.getItem('bc_name') || '';
+let mode = null;            // 'host' | 'client'
+let peer = null;
+let roomCode = '';
+let lastView = null;        // latest view to render
+let netStatus = '';
+let ui = { picking: null, keep: [] };   // local UI state
+
+// ---------- rules panel ----------
+document.getElementById('rules').innerHTML = `
+<p class="small mute">Everyone starts with 2 secret cards and 2 coins. Lose both cards and you're out. Last one standing wins.
+On your turn pick one action. You can claim ANY character, even one you don't have. Anyone can call your bluff with <b>Challenge</b>:
+if you really have it, you show it, swap it for a new card, and the challenger loses a card. If you were bluffing, you lose a card.
+With 10+ coins you must do a Takedown.</p>
+<table class="ref">${Object.entries(ACTIONS).map(([k,A]) => `<tr><td><b>${A.name}</b></td><td>${esc(A.desc)}</td></tr>`).join('')}</table>
+<p></p><table class="ref">${Object.values(ROLES).map(R => `<tr><td>${R.icon} <b>${R.name}</b></td><td>${esc([R.power, R.block].filter(Boolean).join(' '))}</td></tr>`).join('')}</table>
+<p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players).</p>`;
+
+// ---------- home / join ----------
+function renderHome(err) {
+  const joining = !!roomParam;
+  $app.innerHTML = `
+  <div class="panel">
+    ${err ? `<div class="banner">${esc(err)}</div>` : ''}
+    <label class="mute small">Your name</label>
+    <input id="nm" maxlength="16" value="${esc(myName)}" placeholder="e.g. Adnan">
+    <div style="margin-top:10px">
+      ${joining ? `<button class="primary" id="go">Join room ${esc(roomParam)}</button>
+                   <div class="small mute">Or <a href="${location.pathname}" style="color:var(--gold)">create your own room</a>.</div>`
+                : `<button class="primary" id="go">Create a room</button>
+                   <div class="row" style="margin-top:12px"><input id="jc" maxlength="5" placeholder="Room code" style="flex:1;text-transform:uppercase"><button id="jgo">Join</button></div>`}
+    </div>
+  </div>`;
+  document.getElementById('go').onclick = () => {
+    const n = document.getElementById('nm').value.trim();
+    if (!n) return alert('Enter your name first.');
+    myName = n; localStorage.setItem('bc_name', n);
+    joining ? startClient(roomParam) : startHost();
+  };
+  const jg = document.getElementById('jgo');
+  if (jg) jg.onclick = () => {
+    const n = document.getElementById('nm').value.trim(); const c = document.getElementById('jc').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!n) return alert('Enter your name first.'); if (c.length !== 5) return alert('Room codes have 5 letters.');
+    myName = n; localStorage.setItem('bc_name', n); startClient(c);
+  };
+}
+
+// ================= HOST =================
+const host = { members: [], game: null, conns: new Map() }; // members: {id,name,online}
+
+function startHost() {
+  mode = 'host';
+  roomCode = Array.from({length: 5}, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+  host.members = [{ id: myToken, name: myName, online: true }];
+  netStatus = 'Opening room…'; render();
+  peer = new Peer(PREFIX + roomCode, { debug: 0 });
+  peer.on('open', () => { netStatus = ''; history.replaceState(null, '', location.pathname + '?room=' + roomCode + '&host=1'); hostBroadcast(); });
+  peer.on('disconnected', () => { netStatus = 'Reconnecting to the lobby server…'; render(); setTimeout(() => peer.reconnect(), 1500); });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { peer.destroy(); startHost(); return; }
+    netStatus = 'Connection problem: ' + e.type; render();
+  });
+  peer.on('connection', conn => {
+    conn.on('data', msg => hostReceive(conn, msg));
+    conn.on('close', () => {
+      for (const [id, c] of host.conns) if (c === conn) { host.conns.delete(id); const m = host.members.find(x => x.id === id); if (m) m.online = false;
+        if (!host.game) host.members = host.members.filter(x => x.id !== id); }
+      hostBroadcast();
+    });
+  });
+  window.addEventListener('beforeunload', e => { if (host.game && host.game.phase !== 'over') { e.preventDefault(); e.returnValue = ''; } });
+}
+
+function hostReceive(conn, msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.t === 'join') {
+    const id = String(msg.token || '').slice(0, 20); const name = String(msg.name || 'Player').slice(0, 16);
+    let m = host.members.find(x => x.id === id);
+    if (!m) {
+      if (host.game) return conn.send({ t: 'err', msg: 'That game already started. Ask the host to start a new one.' });
+      if (host.members.length >= 8) return conn.send({ t: 'err', msg: 'Room is full (8 players).' });
+      m = { id, name, online: true }; host.members.push(m);
+    }
+    m.online = true; if (!host.game) m.name = name;
+    host.conns.set(id, conn); conn._pid = id;
+    return hostBroadcast();
+  }
+  if (msg.t === 'move' && conn._pid && host.game) {
+    const err = host.game.handle(conn._pid, msg.move);
+    if (err) conn.send({ t: 'err', msg: err });
+    hostBroadcast();
+  }
+}
+
+function hostMove(move) {
+  const err = host.game.handle(myToken, move);
+  if (err) alert(err);
+  ui = { picking: null, keep: [] };
+  hostBroadcast();
+}
+
+function lobbyView() { return { lobby: true, members: host.members.map(m => ({ name: m.name, online: m.online, isHost: m.id === myToken })) }; }
+
+function hostBroadcast() {
+  for (const [id, conn] of host.conns) {
+    if (!conn.open) continue;
+    const v = host.game ? host.game.view(id) : lobbyView();
+    v.online = host.members.filter(m => m.online).map(m => m.id);
+    conn.send({ t: 'state', view: v });
+  }
+  const v = host.game ? host.game.view(myToken) : lobbyView();
+  v.online = host.members.filter(m => m.online).map(m => m.id);
+  lastView = v; render();
+}
+
+function hostStart() {
+  if (host.members.length < 2) return alert('Need at least 2 players.');
+  host.game = new Game(host.members.map(m => ({ id: m.id, name: m.name })));
+  hostBroadcast();
+}
+function hostNewGame() {
+  host.members = host.members.filter(m => m.online);
+  host.game = null; hostBroadcast();
+}
+
+// ================= CLIENT =================
+let conn = null, retry = 0;
+function startClient(code) {
+  mode = 'client'; roomCode = code; netStatus = 'Connecting…'; render();
+  peer = new Peer({ debug: 0 });
+  peer.on('open', connectToHost);
+  peer.on('disconnected', () => setTimeout(() => peer.reconnect(), 1500));
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') { netStatus = `Can't find room ${code}. Make sure the host still has the game open.`; render(); setTimeout(connectToHost, 4000); }
+    else { netStatus = 'Connection problem: ' + e.type; render(); }
+  });
+}
+function connectToHost() {
+  conn = peer.connect(PREFIX + roomCode, { reliable: true });
+  conn.on('open', () => { retry = 0; netStatus = ''; conn.send({ t: 'join', name: myName, token: myToken }); });
+  conn.on('data', msg => {
+    if (msg.t === 'state') { lastView = msg.view; ui.picking = null; if (!(msg.view.options && msg.view.options.keep)) ui.keep = []; render(); }
+    if (msg.t === 'err') { if (!lastView) { netStatus = msg.msg; render(); } else alert(msg.msg); }
+  });
+  conn.on('close', () => { netStatus = 'Lost connection to the host. Reconnecting…'; render(); setTimeout(connectToHost, Math.min(8000, 1000 * ++retry)); });
+}
+function sendMove(move) {
+  if (mode === 'host') return hostMove(move);
+  if (conn && conn.open) conn.send({ t: 'move', move }); else alert('Not connected right now.');
+}
+
+// ================= RENDER =================
+function shareBox() {
+  const link = location.origin + location.pathname + '?room=' + roomCode;
+  return `<div class="panel"><div class="row" style="justify-content:space-between">
+    <div><div class="small mute">Room code</div><div class="code">${esc(roomCode)}</div></div>
+    <div class="row"><button id="copy">Copy invite link</button>${navigator.share ? '<button id="share">Share…</button>' : ''}</div></div>
+    <div class="small mute" style="word-break:break-all;margin-top:6px">${esc(link)}</div></div>`;
+}
+function bindShare() {
+  const link = location.origin + location.pathname + '?room=' + roomCode;
+  const c = document.getElementById('copy'); if (c) c.onclick = () => navigator.clipboard.writeText(link).then(() => c.textContent = 'Copied!');
+  const s = document.getElementById('share'); if (s) s.onclick = () => navigator.share({ title: 'Bluff City', text: 'Join my Bluff City game', url: link });
+}
+
+function render() {
+  if (!mode) return renderHome();
+  let h = netStatus ? `<div class="banner">${esc(netStatus)}</div>` : '';
+  const v = lastView;
+  if (!v) { $app.innerHTML = h + (mode === 'host' ? '' : `<div class="panel mute">Joining room ${esc(roomCode)}…</div>`); return; }
+  if (v.lobby) {
+    h += (mode === 'host' ? shareBox() : '') + `<div class="panel"><h3 style="margin-top:0">Lobby (${v.members.length})</h3>
+      ${v.members.map(m => `<div>${m.isHost ? '👑 ' : '• '}${esc(m.name)}</div>`).join('')}
+      <p class="mute small">${mode === 'host' ? 'Send the invite link to your friends. Start when everyone is in (2 to 8 players).' : 'Waiting for the host to start…'}</p>
+      ${mode === 'host' ? `<button class="primary" id="start" ${v.members.length < 2 ? 'disabled' : ''}>Start game</button>` : ''}</div>`;
+    $app.innerHTML = h; bindShare();
+    const b = document.getElementById('start'); if (b) b.onclick = hostStart;
+    return;
+  }
+  $app.innerHTML = h + renderGame(v);
+  bindGame(v);
+}
+
+const nameOf = (v, id) => { const p = v.players.find(p => p.id === id); return p ? p.name : '?'; };
+function cardHTML(c, extra = '', attrs = '') {
+  const R = ROLES[c.role];
+  return `<div class="card ${c.dead ? 'dead' : ''} ${extra}" ${attrs} style="background:linear-gradient(160deg,${R.color},#15121b 120%)">
+    <div class="ic">${R.icon}</div><div class="rn">${R.name}</div><div class="pw">${esc(R.power)}</div><div class="pw">${esc(R.block)}</div></div>`;
+}
+
+function describePending(v) {
+  const pd = v.pending; if (!pd) return '';
+  const A = ACTIONS[pd.action];
+  let s = `<b>${esc(nameOf(v, pd.actor))}</b> plays <b>${A.name}</b>${pd.target ? ` on <b>${esc(nameOf(v, pd.target))}</b>` : ''}${A.claim ? ` (claims ${ROLES[A.claim].icon} ${ROLES[A.claim].name})` : ''}.`;
+  if (pd.block) s += `<br><b>${esc(nameOf(v, pd.block.by))}</b> blocks, claiming ${ROLES[pd.block.role].icon} ${ROLES[pd.block.role].name}.`;
+  return s;
+}
+
+function renderGame(v) {
+  const me = v.players.find(p => p.id === v.me);
+  const o = v.options;
+  let h = '';
+  if (mode === 'host') h += `<details class="panel"><summary>Invite link (room ${esc(roomCode)})</summary>${shareBox()}</details>`;
+
+  // opponents
+  h += `<div class="players">${v.players.filter(p => p.id !== v.me).map(p => `
+    <div class="pl ${p.id === v.turn && v.phase !== 'over' ? 'turn' : ''} ${p.alive ? '' : 'out'}">
+      <div class="nm"><span>${esc(p.name)}${v.online && !v.online.includes(p.id) ? ' <span class="small mute">(offline)</span>' : ''}</span><span class="coins">🪙 ${p.coins}</span></div>
+      <div class="minicards">${p.cards.map(c => c.hidden ? `<div class="mc hidden"></div>` :
+        `<div class="mc ${c.dead ? 'dead' : ''}" style="background:${ROLES[c.role].color}">${ROLES[c.role].icon} ${ROLES[c.role].name}</div>`).join('')}</div>
+      ${v.waiting.includes(p.id) && v.phase !== 'action' ? '<div class="small mute">thinking…</div>' : ''}
+    </div>`).join('')}</div>`;
+
+  // prompt
+  h += `<div class="panel prompt">${renderPrompt(v, me, o)}</div>`;
+
+  // me
+  h += `<div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:8px">
+     <b>${esc(me.name)} (you)${me.id === v.turn && v.phase !== 'over' ? ' · your turn' : ''}</b><span class="coins" style="font-size:20px">🪙 ${me.coins}</span></div>
+     <div class="mycards">${me.cards.map((c, i) => cardHTML(c, o.lose && !c.dead ? 'pick' : '', `data-lose="${i}"`)).join('')}</div></div>`;
+
+  h += `<div class="panel"><b>Table talk</b> <span class="small mute">· deck ${v.deckCount}</span><div class="log" id="log">${v.log.map(l => `<div>${esc(l)}</div>`).join('')}</div></div>`;
+  if (mode === 'host' && v.phase !== 'over') h += `<div class="small mute">Host tools: if someone disconnects and the game is stuck, <button id="nudge">Skip the stuck player</button></div>`;
+  return h;
+}
+
+function renderPrompt(v, me, o) {
+  if (v.phase === 'over') {
+    return `<div class="win">🏆 ${esc(nameOf(v, v.winner))} runs Bluff City!</div>
+      ${mode === 'host' ? '<div style="text-align:center"><button class="primary" id="again">New game, same room</button></div>' : '<div class="mute" style="text-align:center">Waiting for the host to start a new game…</div>'}`;
+  }
+  if (!me.alive) return `<h3>You're out 💀</h3><div class="mute">Stick around and watch the lies. ${describePending(v)}</div>`;
+
+  if (o.actions.length) {
+    if (ui.picking) {
+      const A = ACTIONS[ui.picking];
+      return `<h3>${A.name}: pick a target</h3><div class="row">${v.players.filter(p => p.id !== v.me && p.alive).map(p =>
+        `<button class="danger" data-target="${esc(p.id)}">${esc(p.name)} · 🪙${p.coins}</button>`).join('')}</div><button id="cancel">Back</button>`;
+    }
+    return `<h3>Your turn. What's the move?</h3>${me.coins >= 10 ? '<div class="small" style="color:var(--gold)">10+ coins: you must Takedown.</div>' : ''}
+      <div class="row">${o.actions.map(a => { const A = ACTIONS[a.key];
+        return `<button data-act="${a.key}" ${a.ok ? '' : 'disabled'} title="${esc(A.desc)}">${A.claim ? ROLES[A.claim].icon + ' ' : ''}${A.name}${A.cost ? ` (−${A.cost})` : ''}</button>`; }).join('')}</div>
+      <div class="small mute">Tip: claimed moves work whether or not you hold the card. That's the bluff.</div>`;
+  }
+  if (o.pass) {
+    const lines = [];
+    let title = 'Your call';
+    if (v.respKind === 'block') title = 'Do you believe the block?';
+    else if (v.respKind === 'blockOnly') title = 'Do you want to block?';
+    return `<h3>${title}</h3><div>${describePending(v)}</div><div class="row" style="margin-top:8px">
+      <button class="good" data-resp="pass">Allow</button>
+      ${o.challenge ? `<button class="danger" data-resp="challenge">Challenge! 🤨</button>` : ''}
+      ${o.blocks.map(r => `<button data-block="${r}">Block as ${ROLES[r].icon} ${ROLES[r].name}</button>`).join('')}</div>`;
+  }
+  if (o.lose) return `<h3>You lose a card</h3><div class="mute">Tap one of your cards below to reveal and give it up.</div>`;
+  if (o.keep) {
+    const k = o.keep;
+    return `<h3>Swap: keep ${k.keepN} card${k.keepN > 1 ? 's' : ''}</h3><div class="mycards">${k.options.map((r, i) =>
+      cardHTML({ role: r }, 'pick ' + (ui.keep.includes(i) ? 'sel' : ''), `data-keep="${i}"`)).join('')}</div>
+      <button class="primary" id="keepgo" ${ui.keep.length === k.keepN ? '' : 'disabled'}>Keep these</button>`;
+  }
+  // waiting
+  const who = v.waiting.map(id => nameOf(v, id)).join(', ');
+  let what = describePending(v);
+  if (v.phase === 'action') what = `It's <b>${esc(nameOf(v, v.turn))}</b>'s turn.`;
+  if (v.phase === 'lose') what = (what ? what + '<br>' : '') + `<b>${esc(nameOf(v, v.loser))}</b> is choosing a card to lose.`;
+  if (v.phase === 'exchange') what = `<b>${esc(nameOf(v, v.turn))}</b> is swapping cards.`;
+  return `<h3>Waiting…</h3><div>${what}</div>${v.phase === 'respond' ? `<div class="small mute" style="margin-top:6px">Waiting on: ${esc(who)}</div>` : ''}`;
+}
+
+function bindGame(v) {
+  const q = s => document.querySelectorAll(s);
+  const log = document.getElementById('log'); if (log) log.scrollTop = log.scrollHeight;
+  bindShare();
+  q('[data-act]').forEach(b => b.onclick = () => {
+    const k = b.dataset.act;
+    if (ACTIONS[k].target) { ui.picking = k; render(); } else sendMove({ a: 'action', action: k });
+  });
+  q('[data-target]').forEach(b => b.onclick = () => { const k = ui.picking; ui.picking = null; sendMove({ a: 'action', action: k, target: b.dataset.target }); });
+  const c = document.getElementById('cancel'); if (c) c.onclick = () => { ui.picking = null; render(); };
+  q('[data-resp]').forEach(b => b.onclick = () => sendMove({ a: b.dataset.resp }));
+  q('[data-block]').forEach(b => b.onclick = () => sendMove({ a: 'block', role: b.dataset.block }));
+  if (v.options.lose) q('[data-lose]').forEach(el => el.onclick = () => {
+    const i = +el.dataset.lose; const card = v.players.find(p => p.id === v.me).cards[i];
+    if (card.dead) return; if (confirm(`Give up your ${ROLES[card.role].name}?`)) sendMove({ a: 'lose', idx: i });
+  });
+  q('[data-keep]').forEach(el => el.onclick = () => {
+    const i = +el.dataset.keep; const n = v.options.keep.keepN;
+    if (ui.keep.includes(i)) ui.keep = ui.keep.filter(x => x !== i); else { ui.keep.push(i); if (ui.keep.length > n) ui.keep.shift(); }
+    render();
+  });
+  const kg = document.getElementById('keepgo'); if (kg) kg.onclick = () => { const k = ui.keep; ui.keep = []; sendMove({ a: 'keep', keep: k }); };
+  const nd = document.getElementById('nudge'); if (nd) nd.onclick = () => { if (confirm('Make the player(s) the game is waiting on take a default move?')) { host.game.nudge(); hostBroadcast(); } };
+  const ag = document.getElementById('again'); if (ag) ag.onclick = hostNewGame;
+}
+
+// ---------- boot ----------
+if (roomParam && params.get('host') === '1') {
+  // host refreshed: the old game is gone, start fresh
+  history.replaceState(null, '', location.pathname); roomParam = '';
+  renderHome('Your old room closed when the page reloaded. Create a new one.');
+} else renderHome();
+</script>
+</body>
+</html>

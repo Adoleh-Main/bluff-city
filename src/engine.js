@@ -1,0 +1,285 @@
+// ===== Bluff City game engine (host-authoritative, pure JS) =====
+const ROLES = {
+  tycoon:    { name: 'Tycoon',    icon: '💼', color: '#8e44ad', power: 'Racket: take 3 coins.', block: 'Blocks Handout.' },
+  hitman:    { name: 'Hitman',    icon: '🗡️', color: '#c0392b', power: 'Hit: pay 3, target loses a card.', block: '' },
+  bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks a Hit on you.' },
+  smuggler:  { name: 'Smuggler',  icon: '🧳', color: '#27ae60', power: 'Shakedown: steal 2 coins.', block: 'Blocks a Shakedown on you.' },
+  fixer:     { name: 'Fixer',     icon: '📞', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks a Shakedown on you.' },
+};
+const ACTIONS = {
+  wage:      { name: 'Wage',      desc: 'Take 1 coin. Safe.', cost: 0 },
+  handout:   { name: 'Handout',   desc: 'Take 2 coins. Anyone can block with Tycoon.', cost: 0, blockers: ['tycoon'], anyoneBlocks: true },
+  racket:    { name: 'Racket',    desc: 'Claim Tycoon: take 3 coins.', cost: 0, claim: 'tycoon' },
+  shakedown: { name: 'Shakedown', desc: 'Claim Smuggler: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
+  hit:       { name: 'Hit',       desc: 'Claim Hitman: pay 3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
+  swap:      { name: 'Swap',      desc: 'Claim Fixer: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
+  takedown:  { name: 'Takedown',  desc: 'Pay 7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
+};
+const ROLE_KEYS = Object.keys(ROLES);
+
+class Game {
+  constructor(players, rand = Math.random) {
+    this.rand = rand;
+    const copies = players.length > 6 ? 4 : 3;
+    this.deck = [];
+    for (const r of ROLE_KEYS) for (let i = 0; i < copies; i++) this.deck.push(r);
+    this.shuffle();
+    this.players = players.map(p => ({ id: p.id, name: p.name, coins: 2, cards: [
+      { role: this.deck.pop(), dead: false }, { role: this.deck.pop(), dead: false }] }));
+    this.turn = Math.floor(this.rand() * this.players.length);
+    this.log = [];
+    this.phase = 'action';
+    this.pending = null; this.resp = null; this.loser = null; this.cont = null;
+    this.exchange = null; this.winner = null; this.seq = 0;
+    this.say(`Game on! ${this.cur().name} goes first.`);
+  }
+  shuffle() { const d = this.deck; for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } }
+  say(s) { this.log.push(s); if (this.log.length > 200) this.log.shift(); }
+  P(id) { return this.players.find(p => p.id === id); }
+  cur() { return this.players[this.turn]; }
+  alive(p) { return !!p && p.cards.some(c => !c.dead); }
+  aliveCards(p) { return p.cards.map((c, i) => i).filter(i => !p.cards[i].dead); }
+  roleIdx(p, role) { return p.cards.findIndex(c => !c.dead && c.role === role); }
+  rn(r) { return ROLES[r].name; }
+
+  // ---- public API ----
+  handle(pid, msg) {
+    if (this.phase === 'over') return 'The game is over.';
+    try {
+      switch (msg.a) {
+        case 'action': this.doAction(pid, msg.action, msg.target); break;
+        case 'pass': this.doPass(pid); break;
+        case 'challenge': this.doChallenge(pid); break;
+        case 'block': this.doBlock(pid, msg.role); break;
+        case 'lose': this.doLose(pid, msg.idx); break;
+        case 'keep': this.doKeep(pid, msg.keep); break;
+        default: throw new Error('Unknown move');
+      }
+    } catch (e) { return e.message; }
+    this.seq++;
+    return null;
+  }
+
+  // Host tool: make whoever the game is waiting on take a default move.
+  nudge() {
+    if (this.phase === 'respond') { for (const id of [...this.resp.waiting]) { if (this.phase !== 'respond') break; this.say(`${this.P(id).name} was skipped (auto-allow).`); this.doPass(id); } }
+    else if (this.phase === 'lose') { const p = this.P(this.loser); this.doLose(p.id, this.aliveCards(p)[0]); }
+    else if (this.phase === 'exchange') { this.doKeep(this.exchange.pid, [...Array(this.exchange.keepN).keys()]); }
+    else if (this.phase === 'action') {
+      const c = this.cur();
+      if (c.coins >= 10) { const t = this.players.find(p => p !== c && this.alive(p)); this.doAction(c.id, 'takedown', t.id); }
+      else this.doAction(c.id, 'wage');
+    }
+    this.seq++;
+  }
+
+  waitingOn() {
+    switch (this.phase) {
+      case 'action': return [this.cur().id];
+      case 'respond': return [...this.resp.waiting];
+      case 'lose': return [this.loser];
+      case 'exchange': return [this.exchange.pid];
+      default: return [];
+    }
+  }
+
+  options(pid) {
+    const p = this.P(pid);
+    const o = { actions: [], pass: false, challenge: false, blocks: [], lose: false, keep: null };
+    if (!this.alive(p) || this.phase === 'over') return o;
+    if (this.phase === 'action' && this.cur().id === pid) {
+      for (const [k, A] of Object.entries(ACTIONS)) {
+        const ok = p.coins >= A.cost && (p.coins < 10 || k === 'takedown');
+        o.actions.push({ key: k, ok });
+      }
+    } else if (this.phase === 'respond' && this.resp.waiting.includes(pid)) {
+      o.pass = true;
+      const A = ACTIONS[this.pending.action];
+      if (this.resp.kind === 'action') {
+        o.challenge = !!A.claim;
+        if (A.blockers && (A.anyoneBlocks || this.pending.target === pid)) o.blocks = A.blockers.slice();
+      } else if (this.resp.kind === 'blockOnly') {
+        o.blocks = A.blockers.slice();
+      } else if (this.resp.kind === 'block') {
+        o.challenge = true;
+      }
+    } else if (this.phase === 'lose' && this.loser === pid) {
+      o.lose = true;
+    } else if (this.phase === 'exchange' && this.exchange.pid === pid) {
+      o.keep = { options: this.exchange.options.slice(), keepN: this.exchange.keepN };
+    }
+    return o;
+  }
+
+  view(pid) {
+    return {
+      phase: this.phase, me: pid, turn: this.cur().id, seq: this.seq,
+      players: this.players.map(p => ({ id: p.id, name: p.name, coins: p.coins, alive: this.alive(p),
+        cards: p.cards.map(c => (p.id === pid || c.dead || this.phase === 'over') ? { role: c.role, dead: c.dead } : { hidden: true }) })),
+      pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
+      respKind: this.resp ? this.resp.kind : null,
+      waiting: this.waitingOn(), loser: this.loser, winner: this.winner,
+      deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid),
+    };
+  }
+
+  // ---- internals ----
+  doAction(pid, action, target) {
+    if (this.phase !== 'action' || this.cur().id !== pid) throw new Error("It's not your turn.");
+    const A = ACTIONS[action]; if (!A) throw new Error('Unknown action');
+    const p = this.cur();
+    if (p.coins >= 10 && action !== 'takedown') throw new Error('With 10+ coins you must do a Takedown.');
+    if (p.coins < A.cost) throw new Error('Not enough coins.');
+    let t = null;
+    if (A.target) { t = this.P(target); if (!t || t === p || !this.alive(t)) throw new Error('Pick a valid target.'); }
+    p.coins -= A.cost;
+    this.pending = { action, actor: pid, target: t ? t.id : null, block: null };
+    const claim = A.claim ? ` (claims ${this.rn(A.claim)})` : '';
+    this.say(`${p.name} → ${A.name}${t ? ' on ' + t.name : ''}${claim}.`);
+    if (action === 'wage') { p.coins += 1; return this.endTurn(); }
+    if (action === 'takedown') return this.loseInfluence(t.id, () => this.endTurn());
+    this.openRespond('action');
+  }
+
+  openRespond(kind) {
+    const A = ACTIONS[this.pending.action];
+    let ids;
+    if (kind === 'action') ids = this.players.filter(q => q.id !== this.pending.actor && this.alive(q)).map(q => q.id);
+    else if (kind === 'blockOnly') { const t = this.P(this.pending.target); ids = (A.blockers && this.alive(t)) ? [t.id] : []; }
+    else ids = this.players.filter(q => q.id !== this.pending.block.by && this.alive(q)).map(q => q.id);
+    this.phase = 'respond';
+    this.resp = { kind, waiting: ids };
+    if (ids.length === 0) this.allPassed();
+  }
+
+  doPass(pid) {
+    if (this.phase !== 'respond' || !this.resp.waiting.includes(pid)) throw new Error('Nothing to respond to.');
+    this.resp.waiting = this.resp.waiting.filter(x => x !== pid);
+    if (this.resp.waiting.length === 0) this.allPassed();
+  }
+
+  allPassed() {
+    const kind = this.resp.kind; this.resp = null;
+    if (kind === 'block') { this.say(`Block stands. ${ACTIONS[this.pending.action].name} is stopped.`); this.endTurn(); }
+    else this.resolveAction();
+  }
+
+  doChallenge(pid) {
+    const o = this.options(pid);
+    if (!o.challenge) throw new Error("You can't challenge now.");
+    const challenger = this.P(pid);
+    const kind = this.resp.kind; this.resp = null;
+    if (kind === 'action') {
+      const A = ACTIONS[this.pending.action];
+      this.say(`${challenger.name} challenges ${this.P(this.pending.actor).name}'s ${this.rn(A.claim)}!`);
+      this.resolveChallenge(this.pending.actor, A.claim, pid, truthful => {
+        if (!truthful) { this.say(`${A.name} fails.`); return this.endTurn(); }
+        if (A.blockers && !A.anyoneBlocks) this.openRespond('blockOnly'); else this.resolveAction();
+      });
+    } else {
+      const b = this.pending.block;
+      this.say(`${challenger.name} challenges ${this.P(b.by).name}'s ${this.rn(b.role)}!`);
+      this.resolveChallenge(b.by, b.role, pid, truthful => {
+        if (truthful) { this.say(`Block stands. ${ACTIONS[this.pending.action].name} is stopped.`); this.endTurn(); }
+        else this.resolveAction();
+      });
+    }
+  }
+
+  doBlock(pid, role) {
+    const o = this.options(pid);
+    if (!o.blocks.includes(role)) throw new Error("You can't block with that.");
+    this.pending.block = { by: pid, role };
+    this.say(`${this.P(pid).name} blocks, claiming ${this.rn(role)}.`);
+    this.resp = null;
+    this.openRespond('block');
+  }
+
+  resolveChallenge(claimantId, role, challengerId, cb) {
+    const c = this.P(claimantId);
+    const idx = this.roleIdx(c, role);
+    if (idx >= 0) {
+      this.say(`${c.name} shows a real ${this.rn(role)}! ${this.P(challengerId).name} loses a card. ${c.name} shuffles it back and draws a new one.`);
+      this.deck.push(role); this.shuffle(); c.cards[idx].role = this.deck.pop();
+      this.loseInfluence(challengerId, () => cb(true));
+    } else {
+      this.say(`${c.name} was bluffing! No ${this.rn(role)}.`);
+      this.loseInfluence(claimantId, () => cb(false));
+    }
+  }
+
+  loseInfluence(pid, cb) {
+    const p = this.P(pid);
+    const live = this.aliveCards(p);
+    if (live.length === 0) return cb();
+    if (live.length === 1) { this.kill(p, live[0]); if (this.phase !== 'over') cb(); return; }
+    this.phase = 'lose'; this.loser = pid; this.cont = cb;
+  }
+
+  doLose(pid, idx) {
+    if (this.phase !== 'lose' || this.loser !== pid) throw new Error("You don't need to lose a card.");
+    const p = this.P(pid);
+    if (!p.cards[idx] || p.cards[idx].dead) throw new Error('Pick one of your face-down cards.');
+    const cb = this.cont; this.cont = null; this.loser = null;
+    this.kill(p, idx);
+    if (this.phase !== 'over') cb();
+  }
+
+  kill(p, idx) {
+    p.cards[idx].dead = true;
+    this.say(`${p.name} reveals and loses ${this.rn(p.cards[idx].role)}.${this.alive(p) ? '' : ` ${p.name} is out!`}`);
+    if (!this.alive(p)) { this.deck.push(...[]); }
+    const left = this.players.filter(q => this.alive(q));
+    if (left.length === 1) { this.phase = 'over'; this.winner = left[0].id; this.pending = null; this.resp = null; this.say(`🏆 ${left[0].name} runs Bluff City!`); }
+  }
+
+  resolveAction() {
+    const pd = this.pending; const p = this.P(pd.actor); const t = pd.target ? this.P(pd.target) : null;
+    if (!this.alive(p)) return this.endTurn();
+    switch (pd.action) {
+      case 'handout': p.coins += 2; this.say(`${p.name} takes 2 coins.`); return this.endTurn();
+      case 'racket': p.coins += 3; this.say(`${p.name} takes 3 coins.`); return this.endTurn();
+      case 'shakedown': {
+        if (!this.alive(t)) return this.endTurn();
+        const n = Math.min(2, t.coins); t.coins -= n; p.coins += n;
+        this.say(`${p.name} steals ${n} coin${n === 1 ? '' : 's'} from ${t.name}.`); return this.endTurn();
+      }
+      case 'hit':
+        if (!this.alive(t)) return this.endTurn();
+        return this.loseInfluence(t.id, () => this.endTurn());
+      case 'swap': {
+        const live = this.aliveCards(p);
+        const drawn = [this.deck.pop(), this.deck.pop()];
+        this.exchange = { pid: p.id, options: [...live.map(i => p.cards[i].role), ...drawn], keepN: live.length, slots: live };
+        this.phase = 'exchange';
+        return;
+      }
+    }
+    this.endTurn();
+  }
+
+  doKeep(pid, keep) {
+    if (this.phase !== 'exchange' || this.exchange.pid !== pid) throw new Error('Nothing to swap.');
+    const ex = this.exchange;
+    if (!Array.isArray(keep) || keep.length !== ex.keepN || new Set(keep).size !== keep.length || keep.some(i => !(i >= 0 && i < ex.options.length)))
+      throw new Error(`Pick exactly ${ex.keepN} card${ex.keepN > 1 ? 's' : ''}.`);
+    const p = this.P(pid);
+    ex.slots.forEach((slot, k) => { p.cards[slot].role = ex.options[keep[k]]; });
+    ex.options.forEach((r, i) => { if (!keep.includes(i)) this.deck.push(r); });
+    this.shuffle();
+    this.say(`${p.name} swaps cards with the deck.`);
+    this.exchange = null;
+    this.endTurn();
+  }
+
+  endTurn() {
+    if (this.phase === 'over') return;
+    this.pending = null; this.resp = null; this.loser = null; this.exchange = null;
+    const n = this.players.length;
+    let i = this.turn;
+    for (let k = 0; k < n; k++) { i = (i + 1) % n; if (this.alive(this.players[i])) break; }
+    this.turn = i;
+    this.phase = 'action';
+  }
+}
+if (typeof module !== 'undefined') module.exports = { Game, ROLES, ACTIONS };

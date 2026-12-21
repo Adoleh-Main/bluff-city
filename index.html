@@ -223,6 +223,11 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
 #duel .d2{stroke:#b9ecff;stroke-width:3;opacity:.85}
 #duel .d3{stroke:#fff;stroke-width:1.6}
 #duel circle{fill:#dff6ff;opacity:.9;animation:duelpulse .25s infinite alternate}
+#duel.aim{filter:none;z-index:14}
+#duel.aim .d1{stroke:#ff5a4f;stroke-width:3;opacity:.8;stroke-dasharray:10 8;animation:aimflow .6s linear infinite}
+#duel.aim .d2,#duel.aim .d3{opacity:0}
+#duel.aim circle{fill:#ff5a4f;animation:none;r:6}
+@keyframes aimflow{to{stroke-dashoffset:-18}}
 @keyframes duelpulse{from{r:6}to{r:12}}
 @media (prefers-reduced-motion:reduce){#duel circle{animation:none}}
 </style>
@@ -416,7 +421,7 @@ class Game {
   }
 
   openRespond(kind) {
-    this.duel = null;
+    if (kind !== 'block') this.duel = null;
     const A = ACTIONS[this.pending.action];
     let ids;
     if (kind === 'action') ids = this.players.filter(q => q.id !== this.pending.actor && this.alive(q)).map(q => q.id);
@@ -466,6 +471,7 @@ class Game {
     const o = this.options(pid);
     if (!o.blocks.includes(role)) throw new Error("You can't block with that.");
     this.pending.block = { by: pid, role }; this.fx('block', { p: pid, role });
+    this.duel = { a: pid, b: this.pending.actor };   // blocker vs actor: constant lightning while it's open
     this.say(`${this.P(pid).name} blocked it!`);
     this.resp = null;
     this.openRespond('block');
@@ -801,7 +807,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21m';
+const BUILD = '2026-12-21n';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -1246,13 +1252,16 @@ function duelEl(pid) {
 function updateDuel(v) {
   const d = v && !v.lobby && v.duel;
   if (d) duelState = { a: d.a, b: d.b, until: Date.now() + 2500 };   // stays at least 2.5s so everyone sees it
+  else if (v && !v.lobby && v.pending && v.pending.target && v.phase === 'respond' && (!duelState || Date.now() > duelState.until))
+    duelState = { a: v.pending.actor, b: v.pending.target, aim: true, until: Date.now() + 1200 };
+  else if (duelState && duelState.aim && !(v && v.pending && v.pending.target && v.phase === 'respond')) duelState.until = 0;
   if (duelState && !duelTimer) duelTimer = setInterval(drawDuel, 70);
   drawDuel();
 }
 function drawDuel() {
   let svg = document.getElementById('duel');
   const stop = () => { if (svg) svg.remove(); clearInterval(duelTimer); duelTimer = null; duelState = null; };
-  if (!duelState || (Date.now() > duelState.until && !(lastView && lastView.duel)) || !document.body.classList.contains('ingame')) return stop();
+  if (!duelState || (Date.now() > duelState.until && !(lastView && lastView.duel) && !(duelState.aim && lastView && lastView.pending && lastView.pending.target && lastView.phase === 'respond')) || !document.body.classList.contains('ingame')) return stop();
   const ea = duelEl(duelState.a), eb = duelEl(duelState.b); if (!ea || !eb) return stop();
   const ra = ea.getBoundingClientRect(), rb = eb.getBoundingClientRect();
   const ax = ra.left + ra.width / 2, ay = ra.top + ra.height / 2, bx = rb.left + rb.width / 2, by = rb.top + rb.height / 2;
@@ -1265,9 +1274,10 @@ function drawDuel() {
       + '<polyline class="d1"/><polyline class="d2"/><polyline class="d3"/><circle class="ea" r="9"/><circle class="eb" r="9"/>';
     document.body.appendChild(svg);
   }
-  svg.querySelector('.d1').setAttribute('points', bolt(46));
-  svg.querySelector('.d2').setAttribute('points', bolt(30));
-  svg.querySelector('.d3').setAttribute('points', bolt(16));
+  svg.classList.toggle('aim', !!duelState.aim);
+  if (duelState.aim) { const st = `${ax},${ay} ${bx},${by}`; svg.querySelectorAll('polyline').forEach(l => l.setAttribute('points', st)); }
+  else svg.querySelector('.d1').setAttribute('points', bolt(46));
+  if (!duelState.aim) { svg.querySelector('.d2').setAttribute('points', bolt(30)); svg.querySelector('.d3').setAttribute('points', bolt(16)); }
   const ca = svg.querySelector('.ea'), cb = svg.querySelector('.eb');
   ca.setAttribute('cx', ax); ca.setAttribute('cy', ay); cb.setAttribute('cx', bx); cb.setAttribute('cy', by);
 }

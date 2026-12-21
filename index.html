@@ -215,6 +215,10 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
 .card.full,.card.full img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
 #zoomcard img{height:min(86vh,820px);max-width:92vw;aspect-ratio:429/600;object-fit:contain;border-radius:22px;box-shadow:0 20px 60px #000c,0 0 0 2px #ffffff22;transform:scale(.92);transition:transform .15s}
 #zoomcard.show img{transform:none}
+/* living cards (living-cards.js) */
+.card.full .lcw{width:100%;height:100%;border-radius:12px;overflow:hidden}
+#zoomcard .lcw{height:min(86vh,820px);max-width:92vw;aspect-ratio:429/600;border-radius:22px;overflow:hidden;box-shadow:0 20px 60px #000c,0 0 0 2px #ffffff22}
+#zoomcard .lcw img{width:100%;height:100%;max-width:none;border-radius:0;box-shadow:none;transform:none}
 
 /* challenge electric line */
 #duel{position:fixed;inset:0;width:100vw;height:100vh;z-index:30;pointer-events:none;filter:url(#duelglow)}
@@ -794,7 +798,11 @@ const PREFIX = 'bluffcity-v1-';
     const c = e.target.closest && e.target.closest('.card.full'); const im = c && c.querySelector('img'); if (!im) return;
     if (e.pointerType === 'mouse') e.preventDefault(); // no image drag while holding
     clearTimeout(holdTimer); zoomed = false; startX = e.clientX; startY = e.clientY;
-    holdTimer = setTimeout(() => { zc.firstChild.src = im.src; zc.classList.add('show'); zoomed = true; }, e.pointerType === 'mouse' ? 150 : 250);
+    holdTimer = setTimeout(() => {
+      zc.innerHTML = '<div class="lcw"><img alt=""></div>'; zc.querySelector('img').src = im.src;
+      if (window.LivingCards && c.dataset.role) LivingCards.mount(zc.firstChild, c.dataset.role);   // the big card is alive too
+      zc.classList.add('show'); zoomed = true;
+    }, e.pointerType === 'mouse' ? 150 : 250);
   });
   document.addEventListener('pointermove', e => { if (holdTimer && !zoomed && Math.hypot(e.clientX - startX, e.clientY - startY) > 12) { clearTimeout(holdTimer); holdTimer = null; } });
   document.addEventListener('pointerup', end);
@@ -807,7 +815,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21p';
+const BUILD = '2026-12-22a';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -1242,6 +1250,16 @@ function render() {
   if (keep && ni) { ni.value = keep.val; if (keep.focus) { ni.focus(); try { ni.setSelectionRange(keep.sel, keep.sel); } catch (e) {} } }
   bindChat();
   updateDuel(lastView);
+  mountLiving();
+}
+// Living cards (living-cards.js): your own full-art cards move, shine and react. Each keeps its
+// animation going across re-renders instead of starting over.
+function mountLiving() {
+  if (!window.LivingCards) return;
+  document.querySelectorAll('.hand .card.full:not(.dead) .lcw, .sheet .mycards .card.full:not(.dead) .lcw').forEach((el, i) => {
+    const c = el.parentNode;
+    LivingCards.mount(el, c.dataset.role, { keep: (c.closest('.hand') ? 'h' + c.dataset.hand : 's' + i) + c.dataset.role });
+  });
 }
 // ===== Challenge "electric line": crackling bolt between challenger and the challenged =====
 let duelState = null, duelTimer = null;
@@ -1307,7 +1325,7 @@ const nameOf = (v, id) => { const p = v.players.find(p => p.id === id); return p
 function cardHTML(c, extra = '', attrs = '') {
   const R = ROLES[c.role];
   const full = CARD_PICS[c.role];
-  if (full) return `<div class="card full ${c.dead ? 'dead' : ''} ${extra}" ${attrs} title="${esc(R.name)}"><img src="${esc(full)}" alt="${esc(R.name)}" style="width:100%;height:100%;object-fit:cover;border-radius:12px;display:block"></div>`;
+  if (full) return `<div class="card full ${c.dead ? 'dead' : ''} ${extra}" ${attrs} data-role="${esc(c.role)}" title="${esc(R.name)}"><div class="lcw"><img src="${esc(full)}" alt="${esc(R.name)}" style="width:100%;height:100%;object-fit:cover;border-radius:12px;display:block"></div></div>`;
   return `<div class="card ${c.dead ? 'dead' : ''} ${extra}" ${attrs} style="background:linear-gradient(160deg,${R.color},#15121b 120%)">
     <div class="ic">${art(c.role, 88)}</div><div class="rn">${R.name}</div><div class="pw">${esc(R.power)}</div><div class="pw">${esc(R.block)}</div></div>`;
 }
@@ -1604,7 +1622,13 @@ function playFx(e) {
   const P = e.p && rectOf(e.p), T = e.t && rectOf(e.t), C = center();
   switch (e.kind) {
     case 'coin': coinsFly(C, P, e.n); return 900;
-    case 'interest': {   // excited hand rubbing, then 3 coins
+    case 'interest': {   // the Monopolist rises out of the player's seat onto the table and pulls 3 coins from the bank (summon.js)
+      if (window.BluffFX && BluffFX.summon && typeof CARD_PICS !== 'undefined' && CARD_PICS.tycoon && lastView) {
+        BluffFX.summon({ role: 'tycoon', img: CARD_PICS.tycoon, from: P, at: C, title: 'INTEREST', sub: esc(nameOf(lastView, e.p)) + ' takes 3 coins', shake: document.querySelector('.tablewrap') });
+        setTimeout(() => pop('<div class="bigtxt">+3 🪙</div>', rectOf(e.p), 900), 3600);
+        return 3900;
+      }
+      // fallback: excited hand rubbing, then 3 coins
       const d = sprite('<span class="rubL">🫱</span><span class="rubR">🫲</span>', { x: P.x, y: P.y - 30 }, 'rub');
       d.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.1)', offset: .15 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.1)', offset: .85 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(.9)' }], { duration: 1500, fill: 'forwards' });
       setTimeout(() => d.remove(), 1550); coinsFly(C, P, 3, 500); return 1600;
@@ -1680,5 +1704,7 @@ if (roomParam && params.get('host') === '1') {
 } else renderHome();
 </script>
 <script src="objection.js?v=1"></script>
+<script src="living-cards.js?v=1"></script>
+<script src="summon.js?v=1"></script>
 </body>
 </html>

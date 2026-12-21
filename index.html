@@ -515,20 +515,24 @@ if (typeof module !== 'undefined') module.exports = { Game, ROLES, ACTIONS };</s
 const PICS = {
   wage: '',        // 1 Coin
   handout: '',     // Medium Wage
-  tycoon: 'pics/cards/monopolist_icon.jpg',      // The Monopolist card + Interest
-  smuggler: 'pics/cards/dishonored_icon.jpg',    // The Dishonored card + Give Me That Shit
-  hitman: '',      // Hitman card + Eliminate
-  bodyguard: 'pics/cards/bodyguard_icon.jpg',   // Bodyguard card
-  fixer: '',       // Exchange card + Swap
-  dictator: '',    // The Dictator card + Execute
-  doctor: '',      // The Doctor card + Revive
+  tycoon: 'pics/cards/monopolist_icon.jpg?v=2',      // The Monopolist card + Interest
+  smuggler: 'pics/cards/dishonored_icon.jpg?v=2',    // The Dishonored card + Give Me That Shit
+  hitman: 'pics/cards/hitman_icon.jpg?v=2',      // Hitman card + Eliminate
+  bodyguard: 'pics/cards/bodyguard_icon.jpg?v=2',   // Bodyguard card
+  fixer: 'pics/cards/exchange_icon.jpg?v=2',       // Exchange card + Swap
+  dictator: 'pics/cards/dictator_icon.jpg?v=2',    // The Dictator card + Execute
+  doctor: 'pics/cards/doctor_icon.jpg?v=2',      // The Doctor card + Revive
   takedown: '',    // DIE
 };
 // Full-art cards shown in your hand ('' = drawn card with text)
 const CARD_PICS = {
-  tycoon: 'pics/cards/monopolist.jpg',
-  smuggler: 'pics/cards/dishonored.jpg',
-  bodyguard: 'pics/cards/bodyguard.jpg',
+  tycoon: 'pics/cards/monopolist.jpg?v=2',
+  smuggler: 'pics/cards/dishonored.jpg?v=2',
+  hitman: 'pics/cards/hitman.jpg?v=2',
+  bodyguard: 'pics/cards/bodyguard.jpg?v=2',
+  fixer: 'pics/cards/exchange.jpg?v=2',
+  dictator: 'pics/cards/dictator.jpg?v=2',
+  doctor: 'pics/cards/doctor.jpg?v=2',
 };
 // ===== Character pictures (inline SVG, original cartoon art) =====
 const INK = '#1c1a22';
@@ -706,7 +710,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const PREFIX = 'bluffcity-v1-';
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21b';
+const BUILD = '2026-12-21c';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }

@@ -1,19 +1,19 @@
 // ===== Bluff City game engine (host-authoritative, pure JS) =====
 const ROLES = {
-  tycoon:    { name: 'Tycoon',    icon: '💼', color: '#8e44ad', power: 'Racket: take 3 coins.', block: 'Blocks Handout.' },
-  hitman:    { name: 'Hitman',    icon: '🗡️', color: '#c0392b', power: 'Hit: pay 3, target loses a card.', block: '' },
-  bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks a Hit on you.' },
-  smuggler:  { name: 'Smuggler',  icon: '🧳', color: '#27ae60', power: 'Shakedown: steal 2 coins.', block: 'Blocks a Shakedown on you.' },
-  fixer:     { name: 'Fixer',     icon: '📞', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks a Shakedown on you.' },
+  tycoon:    { name: 'Tycoon',    icon: '💼', color: '#8e44ad', power: 'Interest: take 3 coins.', block: 'Blocks Medium Wage.' },
+  hitman:    { name: 'Hitman',    icon: '🗡️', color: '#c0392b', power: 'Stand User: pay 3, target loses a card.', block: '' },
+  bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks a Stand User on you. Blocks Medium Wage.' },
+  smuggler:  { name: 'Smuggler',  icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
+  fixer:     { name: 'Clone',     icon: '🧬', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks Give Me That Shit on you.' },
 };
 const ACTIONS = {
   wage:      { name: 'Wage',      desc: 'Take 1 coin. Safe.', cost: 0 },
-  handout:   { name: 'Handout',   desc: 'Take 2 coins. Anyone can block with Tycoon.', cost: 0, blockers: ['tycoon'], anyoneBlocks: true },
-  racket:    { name: 'Racket',    desc: 'Claim Tycoon: take 3 coins.', cost: 0, claim: 'tycoon' },
-  shakedown: { name: 'Shakedown', desc: 'Claim Smuggler: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
-  hit:       { name: 'Hit',       desc: 'Claim Hitman: pay 3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
-  swap:      { name: 'Swap',      desc: 'Claim Fixer: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
-  takedown:  { name: 'Takedown',  desc: 'Pay 7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
+  handout:   { name: 'Medium Wage', desc: 'Take 2 coins. Anyone can block with Tycoon or Bodyguard.', cost: 0, blockers: ['tycoon', 'bodyguard'], anyoneBlocks: true },
+  racket:    { name: 'Interest',  desc: 'Claim Tycoon: take 3 coins.', cost: 0, claim: 'tycoon' },
+  shakedown: { name: 'Give Me That Shit', desc: 'Claim Smuggler: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
+  hit:       { name: 'Stand User', desc: 'Claim Hitman: pay 3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
+  swap:      { name: 'Swap',      desc: 'Claim Clone: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
+  takedown:  { name: 'DIE',  desc: 'Pay 7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
 };
 const ROLE_KEYS = Object.keys(ROLES);
 
@@ -128,7 +128,7 @@ class Game {
     if (this.phase !== 'action' || this.cur().id !== pid) throw new Error("It's not your turn.");
     const A = ACTIONS[action]; if (!A) throw new Error('Unknown action');
     const p = this.cur();
-    if (p.coins >= 10 && action !== 'takedown') throw new Error('With 10+ coins you must do a Takedown.');
+    if (p.coins >= 10 && action !== 'takedown') throw new Error('With 10+ coins you must play DIE.');
     if (p.coins < A.cost) throw new Error('Not enough coins.');
     let t = null;
     if (A.target) { t = this.P(target); if (!t || t === p || !this.alive(t)) throw new Error('Pick a valid target.'); }

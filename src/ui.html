@@ -81,7 +81,7 @@ document.getElementById('rules').innerHTML = `
 <p class="small mute">Everyone starts with 2 secret cards and 2 coins. Lose both cards and you're out. Last one standing wins.
 On your turn pick one action. You can claim ANY character, even one you don't have. Anyone can call your bluff with <b>Challenge</b>:
 if you really have it, you show it, swap it for a new card, and the challenger loses a card. If you were bluffing, you lose a card.
-With 10+ coins you must do a Takedown.</p>
+With 10+ coins you must play DIE.</p>
 <table class="ref">${Object.entries(ACTIONS).map(([k,A]) => `<tr><td><b>${A.name}</b></td><td>${esc(A.desc)}</td></tr>`).join('')}</table>
 <p></p><table class="ref">${Object.values(ROLES).map(R => `<tr><td>${R.icon} <b>${R.name}</b></td><td>${esc([R.power, R.block].filter(Boolean).join(' '))}</td></tr>`).join('')}</table>
 <p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players).</p>`;
@@ -472,7 +472,7 @@ function renderPrompt(v, me, o) {
       return `<h3>${A.name}: pick a target</h3><div class="row">${v.players.filter(p => p.id !== v.me && p.alive).map(p =>
         `<button class="danger" data-target="${esc(p.id)}">${esc(p.name)} · 🪙${p.coins}</button>`).join('')}</div><button id="cancel">Back</button>`;
     }
-    return `<h3>Your turn. What's the move?</h3>${me.coins >= 10 ? '<div class="small" style="color:var(--gold)">10+ coins: you must Takedown.</div>' : ''}
+    return `<h3>Your turn. What's the move?</h3>${me.coins >= 10 ? '<div class="small" style="color:var(--gold)">10+ coins: you must play DIE.</div>' : ''}
       <div class="row">${o.actions.map(a => { const A = ACTIONS[a.key];
         return `<button data-act="${a.key}" ${a.ok ? '' : 'disabled'} title="${esc(A.desc)}">${A.claim ? ROLES[A.claim].icon + ' ' : ''}${A.name}${A.cost ? ` (−${A.cost})` : ''}</button>`; }).join('')}</div>
       <div class="small mute">Tip: claimed moves work whether or not you hold the card. That's the bluff.</div>`;

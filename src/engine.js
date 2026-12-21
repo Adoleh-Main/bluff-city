@@ -200,20 +200,20 @@ class Game {
 
   doChallenge(pid) {
     const o = this.options(pid);
-    if (!o.challenge) throw new Error("You can't challenge now.");
+    if (!o.challenge) throw new Error("You can't object now.");
     const challenger = this.P(pid);
     this.fx('challenge', { p: pid, t: this.resp && this.resp.kind === 'block' ? this.pending.block.by : this.pending.actor });
     const kind = this.resp.kind; this.resp = null;
     if (kind === 'action') {
       const A = ACTIONS[this.pending.action];
-      this.say(`${challenger.name} doesn't believe ${this.P(this.pending.actor).name} and challenges!`);
+      this.say(`${challenger.name} doesn't believe ${this.P(this.pending.actor).name} and yells OBJECTION!`);
       this.resolveChallenge(this.pending.actor, A.claim, pid, truthful => {
         if (!truthful) { this.say(`${A.name} is cancelled.`); return this.endTurn(); }
         if (A.blockers) this.openRespond('blockOnly'); else this.resolveAction();
       });
     } else {
       const b = this.pending.block;
-      this.say(`${challenger.name} doesn't believe ${this.P(b.by).name}'s block and challenges!`);
+      this.say(`${challenger.name} doesn't believe ${this.P(b.by).name}'s block and yells OBJECTION!`);
       this.resolveChallenge(b.by, b.role, pid, truthful => {
         if (truthful) { this.say(`The block worked. ${this.P(this.pending.actor).name} gets nothing.`); this.endTurn(); }
         else this.resolveAction();

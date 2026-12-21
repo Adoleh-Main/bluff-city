@@ -453,7 +453,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21o';
+const BUILD = '2026-12-21p';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -472,8 +472,8 @@ let ui = { picking: null, keep: [] };   // local UI state
 // ---------- rules panel ----------
 document.getElementById('rules').innerHTML = `
 <p class="small mute">Everyone starts with 2 secret cards and 2 coins. Lose both cards and you're out. Last one standing wins.
-On your turn pick one action. You can claim ANY character, even one you don't have. Anyone can call your bluff with <b>Challenge</b>:
-if you really have it, you show it, swap it for a new card, and the challenger loses a card. If you were bluffing, you lose a card.
+On your turn pick one action. You can claim ANY character, even one you don't have. Anyone can call your bluff with <b>OBJECTION!</b>:
+if you really have it, you show it, swap it for a new card, and the player who objected loses a card. If you were bluffing, you lose a card.
 With 10+ coins you must play DIE.</p>
 <table class="ref">${Object.entries(ACTIONS).map(([k,A]) => `<tr><td>${art(k, 30)} <b>${A.name}</b></td><td>${esc(A.desc)}</td></tr>`).join('')}</table>
 <p></p><table class="ref">${Object.entries(ROLES).map(([k, R]) => `<tr><td>${art(k, 30)} <b>${R.name}</b></td><td>${esc([R.power, R.block].filter(Boolean).join(' '))}</td></tr>`).join('')}</table>
@@ -991,7 +991,7 @@ function turnBar(v, me, o) {
     return `<div class="turnbar danger">💀 LOSE A CARD<small>Tap one of your cards</small></div>`;
   const needMe = me.alive && v.waiting.includes(v.me);
   if (needMe) {
-    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move · ⏱ <span class="cd"></span>s'], respond: ['⚡ YOUR CALL', 'Allow, challenge or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
+    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move · ⏱ <span class="cd"></span>s'], respond: ['⚡ YOUR CALL', 'Allow, OBJECTION! or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
     return `<div class="turnbar mine">${t[0]}<small>${t[1]}</small></div>`;
   }
   const who = esc(nameOf(v, v.turn));
@@ -1087,7 +1087,7 @@ function refHTML() {
   return `<div id="refdrawer" class="drawer refd ${refOpen ? 'open' : ''}"><button id="reftab" class="drawertab" aria-label="Character guide">🃏</button>
     <div class="drawerbody"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>🃏 Who does what</b><button id="refclose" class="small" style="padding:6px 10px">✕</button></div>
     <div class="refcard"><div class="refh">Anyone can do</div>${general}<div class="refh">Characters (claim them, true or not)</div>${chars}
-    <div class="small mute" style="margin-top:8px">With 10 or more coins you must play DIE. Anyone can challenge a claim: if it was a lie, the liar loses a card; if it was true, the challenger does.</div></div></div></div>`;
+    <div class="small mute" style="margin-top:8px">With 10 or more coins you must play DIE. Anyone can yell OBJECTION! on a claim: if it was a lie, the liar loses a card; if it was true, the objector does.</div></div></div></div>`;
 }
 function setRef(open) {
   refOpen = open; const d = document.getElementById('refdrawer'); if (d) d.classList.toggle('open', open);
@@ -1132,7 +1132,7 @@ function renderPrompt(v, me, o) {
     else if (v.respKind === 'blockOnly') title = 'Do you want to block?';
     return `<h3>${title} <span class="timer">⏱ <span class="cd">${Math.ceil((v.respLeft || 0) / 1000)}</span>s</span></h3><div>${describePending(v)}</div><div class="row" style="margin-top:8px">
       <button class="good" data-resp="pass">Allow</button>
-      ${o.challenge ? `<button class="danger" data-resp="challenge">Challenge! 🤨</button>` : ''}
+      ${o.challenge ? `<button class="danger" data-resp="challenge">OBJECTION! 🤨</button>` : ''}
       ${o.blocks.map(r => `<button data-block="${r}">Block as ${art(r, 24)} ${ROLES[r].name}</button>`).join('')}</div>`;
   }
   if (o.lose && o.loseFrom === v.me) return `<h3>You lose a card</h3><div class="mute">Tap one of your cards below to reveal and give it up.</div>`;

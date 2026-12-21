@@ -31,10 +31,11 @@ class Game {
     this.log = [];
     this.phase = 'action';
     this.pending = null; this.resp = null; this.loser = null; this.chooser = null; this.cont = null;
-    this.exchange = null; this.winner = null; this.seq = 0;
+    this.exchange = null; this.winner = null; this.seq = 0; this.fxList = []; this.fxN = 0;
     this.say(`Game on! ${this.cur().name} goes first.`);
   }
   shuffle() { const d = this.deck; for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } }
+  fx(kind, o = {}) { this.fxList.push({ id: ++this.fxN, kind, ...o }); if (this.fxList.length > 12) this.fxList.shift(); }
   say(s) { this.log.push(s); if (this.log.length > 200) this.log.shift(); }
   P(id) { return this.players.find(p => p.id === id); }
   cur() { return this.players[this.turn]; }
@@ -129,7 +130,7 @@ class Game {
       pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
       respKind: this.resp ? this.resp.kind : null, respLeft: this.resp ? Math.max(0, this.resp.deadline - Date.now()) : null,
       waiting: this.waitingOn(), loser: this.loser, chooser: this.chooser, winner: this.winner,
-      deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid),
+      deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid), fx: this.fxList.slice(-8),
     };
   }
 
@@ -156,8 +157,8 @@ class Game {
       takedown: `${p.name} paid $7: ${A.name}, ${tn}!`,
     }[action];
     this.say(said);
-    if (action === 'wage') { p.coins += 1; return this.endTurn(); }
-    if (action === 'takedown') return this.loseInfluence(t.id, () => this.endTurn(), pid);
+    if (action === 'wage') { p.coins += 1; this.fx('coin', { p: pid, n: 1 }); return this.endTurn(); }
+    if (action === 'takedown') { this.fx('slash', { p: pid, t: t.id, big: true }); return this.loseInfluence(t.id, () => this.endTurn(), pid); }
     this.openRespond('action');
   }
 
@@ -188,6 +189,7 @@ class Game {
     const o = this.options(pid);
     if (!o.challenge) throw new Error("You can't challenge now.");
     const challenger = this.P(pid);
+    this.fx('challenge', { p: pid });
     const kind = this.resp.kind; this.resp = null;
     if (kind === 'action') {
       const A = ACTIONS[this.pending.action];
@@ -209,7 +211,7 @@ class Game {
   doBlock(pid, role) {
     const o = this.options(pid);
     if (!o.blocks.includes(role)) throw new Error("You can't block with that.");
-    this.pending.block = { by: pid, role };
+    this.pending.block = { by: pid, role }; this.fx('block', { p: pid, role });
     this.say(`${this.P(pid).name} blocked it!`);
     this.resp = null;
     this.openRespond('block');
@@ -219,6 +221,7 @@ class Game {
     const c = this.P(claimantId);
     const idx = this.roleIdx(c, role);
     if (idx >= 0) {
+      this.fx('reveal', { p: c.id, role });
       this.say(`${c.name} was telling the truth and shows a real ${this.rn(role)}! ${this.P(challengerId).name} loses a card. ${c.name} shuffles the ${this.rn(role)} back and draws a new card.`);
       this.deck.push(role); this.shuffle(); c.cards[idx].role = this.deck.pop();
       this.loseInfluence(challengerId, () => cb(true), claimantId);
@@ -249,7 +252,7 @@ class Game {
   }
 
   kill(p, idx) {
-    p.cards[idx].dead = true;
+    p.cards[idx].dead = true; this.fx('lose', { p: p.id, role: p.cards[idx].role });
     this.say(`${p.name} lost a card (${this.rn(p.cards[idx].role)}).${this.alive(p) ? '' : ` ${p.name} is out!`}`);
     if (!this.alive(p)) { this.deck.push(...[]); }
     const left = this.players.filter(q => this.alive(q));
@@ -260,15 +263,16 @@ class Game {
     const pd = this.pending; const p = this.P(pd.actor); const t = pd.target ? this.P(pd.target) : null;
     if (!this.alive(p)) return this.endTurn();
     switch (pd.action) {
-      case 'handout': p.coins += 2; this.say(`${p.name} took ${ACTIONS.handout.name}: +2 coins.`); return this.endTurn();
-      case 'racket': p.coins += 3; this.say(`${p.name} took ${ACTIONS.racket.name}: +3 coins.`); return this.endTurn();
+      case 'handout': p.coins += 2; this.fx('coin', { p: p.id, n: 2 }); this.say(`${p.name} took ${ACTIONS.handout.name}: +2 coins.`); return this.endTurn();
+      case 'racket': p.coins += 3; this.fx('interest', { p: p.id }); this.say(`${p.name} took ${ACTIONS.racket.name}: +3 coins.`); return this.endTurn();
       case 'shakedown': {
         if (!this.alive(t)) return this.endTurn();
-        const n = Math.min(2, t.coins); t.coins -= n; p.coins += n;
+        const n = Math.min(2, t.coins); t.coins -= n; p.coins += n; this.fx('steal', { p: p.id, t: t.id, n });
         this.say(`${p.name} stole ${n} coin${n === 1 ? '' : 's'} from ${t.name}.`); return this.endTurn();
       }
       case 'hit':
         if (!this.alive(t)) return this.endTurn();
+        this.fx('slash', { p: p.id, t: t.id });
         return this.loseInfluence(t.id, () => this.endTurn(), p.id);
       case 'swap': {
         const live = this.aliveCards(p);
@@ -290,7 +294,7 @@ class Game {
     ex.slots.forEach((slot, k) => { p.cards[slot].role = ex.options[keep[k]]; });
     ex.options.forEach((r, i) => { if (!keep.includes(i)) this.deck.push(r); });
     this.shuffle();
-    this.say(`${p.name} swapped cards with the deck.`);
+    this.say(`${p.name} swapped cards with the deck.`); this.fx('swap', { p: p.id });
     this.exchange = null;
     this.endTurn();
   }

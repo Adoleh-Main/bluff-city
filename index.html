@@ -106,6 +106,20 @@ body.ingame #app{flex:1;display:flex;flex-direction:column;min-height:0}
 .drawer.logd.open{z-index:41}
 .overlay{position:fixed;inset:0;background:#000a;z-index:60;display:flex;align-items:center;justify-content:center;padding:14px}
 .overlay .menu{width:min(520px,100%);max-height:86vh;overflow:auto;margin:0}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:55;overflow:hidden}
+.fxs{position:fixed;transform:translate(-50%,-50%);font-size:34px;line-height:1;will-change:transform}
+.fxs.coin{font-size:26px}
+.fxs.hand{font-size:44px}
+.fxs.blade{font-size:40px}
+.fxs.slash{width:150px;height:7px;border-radius:7px;background:linear-gradient(90deg,transparent,#fff 20%,#ff3b2f 60%,transparent);box-shadow:0 0 14px #ff3b2f}
+.fxs.rub{font-size:40px;display:flex;gap:0}
+.rubL{display:inline-block;animation:rubL .18s infinite alternate}.rubR{display:inline-block;animation:rubR .18s infinite alternate}
+@keyframes rubL{from{transform:translate(4px,-3px)}to{transform:translate(-4px,3px)}}
+@keyframes rubR{from{transform:translate(-4px,3px)}to{transform:translate(4px,-3px)}}
+.tcard{width:72px;height:100px;border-radius:9px;border:2px solid #fff4;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 11px Georgia,serif;color:#fff;box-shadow:0 6px 16px #000a}
+.tcard.back{background:repeating-linear-gradient(45deg,#3b2f55,#3b2f55 8px,#2d2442 8px,#2d2442 16px);border-color:#574a78}
+.shield{font-size:64px;filter:drop-shadow(0 0 16px #6fa8ff)}
+.bigtxt{font:900 30px system-ui,sans-serif;color:#fff;background:#c0392bdd;padding:10px 18px;border-radius:14px;white-space:nowrap;box-shadow:0 8px 24px #000a}
 @media (prefers-reduced-motion:reduce){.drawer,.chattoast{transition:none}}
 .art{vertical-align:middle;flex:none}
 button{display:inline-flex;align-items:center;gap:6px}
@@ -181,10 +195,11 @@ class Game {
     this.log = [];
     this.phase = 'action';
     this.pending = null; this.resp = null; this.loser = null; this.chooser = null; this.cont = null;
-    this.exchange = null; this.winner = null; this.seq = 0;
+    this.exchange = null; this.winner = null; this.seq = 0; this.fxList = []; this.fxN = 0;
     this.say(`Game on! ${this.cur().name} goes first.`);
   }
   shuffle() { const d = this.deck; for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } }
+  fx(kind, o = {}) { this.fxList.push({ id: ++this.fxN, kind, ...o }); if (this.fxList.length > 12) this.fxList.shift(); }
   say(s) { this.log.push(s); if (this.log.length > 200) this.log.shift(); }
   P(id) { return this.players.find(p => p.id === id); }
   cur() { return this.players[this.turn]; }
@@ -279,7 +294,7 @@ class Game {
       pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
       respKind: this.resp ? this.resp.kind : null, respLeft: this.resp ? Math.max(0, this.resp.deadline - Date.now()) : null,
       waiting: this.waitingOn(), loser: this.loser, chooser: this.chooser, winner: this.winner,
-      deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid),
+      deckCount: this.deck.length, log: this.log.slice(-60), options: this.options(pid), fx: this.fxList.slice(-8),
     };
   }
 
@@ -306,8 +321,8 @@ class Game {
       takedown: `${p.name} paid $7: ${A.name}, ${tn}!`,
     }[action];
     this.say(said);
-    if (action === 'wage') { p.coins += 1; return this.endTurn(); }
-    if (action === 'takedown') return this.loseInfluence(t.id, () => this.endTurn(), pid);
+    if (action === 'wage') { p.coins += 1; this.fx('coin', { p: pid, n: 1 }); return this.endTurn(); }
+    if (action === 'takedown') { this.fx('slash', { p: pid, t: t.id, big: true }); return this.loseInfluence(t.id, () => this.endTurn(), pid); }
     this.openRespond('action');
   }
 
@@ -338,6 +353,7 @@ class Game {
     const o = this.options(pid);
     if (!o.challenge) throw new Error("You can't challenge now.");
     const challenger = this.P(pid);
+    this.fx('challenge', { p: pid });
     const kind = this.resp.kind; this.resp = null;
     if (kind === 'action') {
       const A = ACTIONS[this.pending.action];
@@ -359,7 +375,7 @@ class Game {
   doBlock(pid, role) {
     const o = this.options(pid);
     if (!o.blocks.includes(role)) throw new Error("You can't block with that.");
-    this.pending.block = { by: pid, role };
+    this.pending.block = { by: pid, role }; this.fx('block', { p: pid, role });
     this.say(`${this.P(pid).name} blocked it!`);
     this.resp = null;
     this.openRespond('block');
@@ -369,6 +385,7 @@ class Game {
     const c = this.P(claimantId);
     const idx = this.roleIdx(c, role);
     if (idx >= 0) {
+      this.fx('reveal', { p: c.id, role });
       this.say(`${c.name} was telling the truth and shows a real ${this.rn(role)}! ${this.P(challengerId).name} loses a card. ${c.name} shuffles the ${this.rn(role)} back and draws a new card.`);
       this.deck.push(role); this.shuffle(); c.cards[idx].role = this.deck.pop();
       this.loseInfluence(challengerId, () => cb(true), claimantId);
@@ -399,7 +416,7 @@ class Game {
   }
 
   kill(p, idx) {
-    p.cards[idx].dead = true;
+    p.cards[idx].dead = true; this.fx('lose', { p: p.id, role: p.cards[idx].role });
     this.say(`${p.name} lost a card (${this.rn(p.cards[idx].role)}).${this.alive(p) ? '' : ` ${p.name} is out!`}`);
     if (!this.alive(p)) { this.deck.push(...[]); }
     const left = this.players.filter(q => this.alive(q));
@@ -410,15 +427,16 @@ class Game {
     const pd = this.pending; const p = this.P(pd.actor); const t = pd.target ? this.P(pd.target) : null;
     if (!this.alive(p)) return this.endTurn();
     switch (pd.action) {
-      case 'handout': p.coins += 2; this.say(`${p.name} took ${ACTIONS.handout.name}: +2 coins.`); return this.endTurn();
-      case 'racket': p.coins += 3; this.say(`${p.name} took ${ACTIONS.racket.name}: +3 coins.`); return this.endTurn();
+      case 'handout': p.coins += 2; this.fx('coin', { p: p.id, n: 2 }); this.say(`${p.name} took ${ACTIONS.handout.name}: +2 coins.`); return this.endTurn();
+      case 'racket': p.coins += 3; this.fx('interest', { p: p.id }); this.say(`${p.name} took ${ACTIONS.racket.name}: +3 coins.`); return this.endTurn();
       case 'shakedown': {
         if (!this.alive(t)) return this.endTurn();
-        const n = Math.min(2, t.coins); t.coins -= n; p.coins += n;
+        const n = Math.min(2, t.coins); t.coins -= n; p.coins += n; this.fx('steal', { p: p.id, t: t.id, n });
         this.say(`${p.name} stole ${n} coin${n === 1 ? '' : 's'} from ${t.name}.`); return this.endTurn();
       }
       case 'hit':
         if (!this.alive(t)) return this.endTurn();
+        this.fx('slash', { p: p.id, t: t.id });
         return this.loseInfluence(t.id, () => this.endTurn(), p.id);
       case 'swap': {
         const live = this.aliveCards(p);
@@ -440,7 +458,7 @@ class Game {
     ex.slots.forEach((slot, k) => { p.cards[slot].role = ex.options[keep[k]]; });
     ex.options.forEach((r, i) => { if (!keep.includes(i)) this.deck.push(r); });
     this.shuffle();
-    this.say(`${p.name} swapped cards with the deck.`);
+    this.say(`${p.name} swapped cards with the deck.`); this.fx('swap', { p: p.id });
     this.exchange = null;
     this.endTurn();
   }
@@ -987,6 +1005,7 @@ function renderInner() {
   }
   document.body.classList.add('ingame');
   $app.innerHTML = h + `<div class="game">${renderGame(v)}</div>`;
+  queueFx(v);
   bindGame(v);
 }
 
@@ -1077,7 +1096,7 @@ function oppSeatsHTML(v, centerHTML) {
     const cards = `<div class="minicards">${p.cards.map((c, ci) => c.hidden ? `<div class="mc hidden ${blink ? 'blink' : ''}" ${pickable && !c.dead ? `data-pick="${ci}"` : ''}></div>` :
       `<div class="mc ${c.dead ? 'dead' : ''}" style="background:${ROLES[c.role].color}" title="${ROLES[c.role].name}">${art(c.role, 22)}</div>`).join('')}</div>`;
     const tag = !p.alive ? 'out' : (v.online && !v.online.includes(p.id) ? 'offline' : '');
-    return `<div class="seat ${cls}" style="left:${x}%;top:${y}%"><div class="sn">${esc(p.name)}</div><div class="coins">🪙 ${p.coins}</div>${cards}${tag ? `<div class="tag">${tag}</div>` : ''}</div>`;
+    return `<div class="seat ${cls}" data-pid="${esc(p.id)}" style="left:${x}%;top:${y}%"><div class="sn">${esc(p.name)}</div><div class="coins">🪙 ${p.coins}</div>${cards}${tag ? `<div class="tag">${tag}</div>` : ''}</div>`;
   }).join('');
   return `<div class="tablewrap"><div class="felt">${centerHTML}</div>${seats}</div>`;
 }
@@ -1101,7 +1120,7 @@ function renderGame(v) {
   let hint = '';
   if (myTurnIdle) hint = '👇 Tap your cards to make a move';
   else if (loseOwn) hint = '👇 Tap the card you want to give up';
-  h += `<div class="handzone">
+  h += `<div class="handzone" id="myhand">
     ${sheetVisible(v, o) ? `<div class="sheet">${renderPrompt(v, me, o)}</div>` : ''}
     ${hint ? `<div class="hint">${hint}</div>` : ''}
     <div class="handbar"><span class="who ${me.id === v.turn && v.phase !== 'over' ? 'on' : ''}">⭐ ${esc(me.name)}${me.alive ? '' : ' · out'}</span><span class="coins">🪙 ${me.coins}</span></div>
@@ -1218,6 +1237,103 @@ setInterval(() => {
   document.querySelectorAll('.cd').forEach(e => { e.textContent = left; });
   document.querySelectorAll('.timer').forEach(e => e.classList.toggle('low', left <= 3));
 }, 250);
+
+// ================= ANIMATIONS =================
+let fxSeen = -1, fxQueue = [], fxBusy = false;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function queueFx(v) {
+  const list = v.fx || [];
+  if (fxSeen < 0) { fxSeen = list.length ? list[list.length - 1].id : 0; return; }   // don't replay old moves on join
+  if (list.length && list[list.length - 1].id < fxSeen) fxSeen = 0;                   // new game started
+  for (const e of list) if (e.id > fxSeen) { fxQueue.push(e); fxSeen = e.id; }
+  if (!fxBusy) nextFx();
+}
+function nextFx() {
+  const e = fxQueue.shift(); if (!e) { fxBusy = false; return; }
+  fxBusy = true;
+  let ms = 0; try { ms = reduceMotion ? 0 : playFx(e); } catch (err) { console.warn(err); }
+  setTimeout(nextFx, ms ? ms * 0.75 : 0);
+}
+function fxLayer() { let l = document.getElementById('fx'); if (!l) { l = document.createElement('div'); l.id = 'fx'; document.body.appendChild(l); } return l; }
+function rectOf(pid) {
+  const el = pid === (lastView && lastView.me) ? document.getElementById('myhand') : document.querySelector(`.seat[data-pid="${CSS.escape(pid)}"]`);
+  const r = (el || document.querySelector('.felt') || document.body).getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 60), w: r.width, h: r.height };
+}
+function center() { const f = document.querySelector('.felt'); const r = f ? f.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 }; return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+function sprite(html, at, cls = '') {
+  const d = document.createElement('div'); d.className = 'fxs ' + cls; d.innerHTML = html;
+  d.style.left = at.x + 'px'; d.style.top = at.y + 'px'; fxLayer().appendChild(d); return d;
+}
+function fly(el, from, to, ms, extra = {}) {
+  const a = el.animate([
+    { transform: `translate(-50%,-50%) translate(0,0) scale(${extra.s0 || 1}) rotate(0deg)`, opacity: 1 },
+    { transform: `translate(-50%,-50%) translate(${(to.x - from.x) / 2}px,${(to.y - from.y) / 2 - (extra.arc || 40)}px) scale(${extra.s1 || 1.2}) rotate(${(extra.rot || 0) / 2}deg)`, opacity: 1, offset: .5 },
+    { transform: `translate(-50%,-50%) translate(${to.x - from.x}px,${to.y - from.y}px) scale(${extra.s2 || 1}) rotate(${extra.rot || 0}deg)`, opacity: extra.fadeEnd ? 0 : 1 },
+  ], { duration: ms, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+  return a;
+}
+function pop(html, at, ms = 1100, cls = '') {
+  const d = sprite(html, at, cls);
+  d.animate([{ transform: 'translate(-50%,-50%) scale(.2)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.25)', opacity: 1, offset: .25 },
+    { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: .75 }, { transform: 'translate(-50%,-50%) scale(1.1)', opacity: 0 }], { duration: ms, fill: 'forwards' });
+  setTimeout(() => d.remove(), ms + 50); return d;
+}
+function coinsFly(from, to, n, delay = 0) {
+  for (let i = 0; i < n; i++) setTimeout(() => {
+    const c = sprite('🪙', from, 'coin'); fly(c, from, to, 650, { arc: 50 + i * 10, rot: 360 }); setTimeout(() => c.remove(), 700);
+  }, delay + i * 140);
+}
+function playFx(e) {
+  const P = e.p && rectOf(e.p), T = e.t && rectOf(e.t), C = center();
+  switch (e.kind) {
+    case 'coin': coinsFly(C, P, e.n); return 900;
+    case 'interest': {   // excited hand rubbing, then 3 coins
+      const d = sprite('<span class="rubL">🫱</span><span class="rubR">🫲</span>', { x: P.x, y: P.y - 30 }, 'rub');
+      d.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.1)', offset: .15 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.1)', offset: .85 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(.9)' }], { duration: 1500, fill: 'forwards' });
+      setTimeout(() => d.remove(), 1550); coinsFly(C, P, 3, 500); return 1600;
+    }
+    case 'steal': {      // a hand reaches over, grabs the coins and drags them back
+      const h = sprite('✋', P, 'hand'); const go = fly(h, P, T, 500, { arc: 20, s1: 1.4, s2: 1.3 });
+      go.onfinish = () => { h.innerHTML = '✊'; const back = fly(h, T, P, 550, { arc: 20, s0: 1.3, s1: 1.4, s2: .8, fadeEnd: true });
+        h.style.left = T.x + 'px'; h.style.top = T.y + 'px'; coinsFly(T, P, e.n || 1); back.onfinish = () => h.remove(); };
+      return 1300;
+    }
+    case 'slash': {      // blade flies at the target and slashes across it
+      const k = sprite('🗡️', P, 'blade'); const f = fly(k, P, T, 380, { arc: 10, rot: e.big ? 540 : 200, s1: 1.5 });
+      f.onfinish = () => { k.remove();
+        const s = sprite('', T, 'slash'); s.animate([{ transform: 'translate(-50%,-50%) rotate(-35deg) scaleX(0)', opacity: 1 }, { transform: 'translate(-50%,-50%) rotate(-35deg) scaleX(1)', opacity: 1, offset: .35 }, { transform: 'translate(-50%,-50%) rotate(-35deg) scaleX(1)', opacity: 0 }], { duration: 700, fill: 'forwards' });
+        if (e.big) { const s2 = sprite('', T, 'slash'); s2.animate([{ transform: 'translate(-50%,-50%) rotate(35deg) scaleX(0)', opacity: 1 }, { transform: 'translate(-50%,-50%) rotate(35deg) scaleX(1)', opacity: 1, offset: .35 }, { transform: 'translate(-50%,-50%) rotate(35deg) scaleX(1)', opacity: 0 }], { duration: 700, delay: 150, fill: 'forwards' }); setTimeout(() => s2.remove(), 900); }
+        setTimeout(() => s.remove(), 750); shake(e.t); };
+      return 1100;
+    }
+    case 'lose': {       // the lost card gets thrown face-up onto the table
+      const R = ROLES[e.role] || { color: '#555', name: '?' };
+      const c = sprite(`<div class="tcard" style="background:linear-gradient(160deg,${R.color},#15121b 120%)">${art(e.role, 46)}<div>${esc(R.name)}</div></div>`, P, 'tossed');
+      const rot = (Math.random() * 60 - 30) | 0; const land = { x: C.x + (Math.random() * 80 - 40), y: C.y + (Math.random() * 40 - 20) };
+      fly(c, P, land, 650, { arc: 70, rot: rot + 360, s1: 1.2 });
+      setTimeout(() => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, fill: 'forwards' }), 2200); setTimeout(() => c.remove(), 2850);
+      return 900;
+    }
+    case 'block': pop(`<div class="shield">🛡️</div>`, P, 1200, 'blockfx'); return 1000;
+    case 'challenge': pop('<div class="bigtxt">🤨 CHALLENGE!</div>', C, 1200); return 1000;
+    case 'reveal': {
+      const R = ROLES[e.role] || { color: '#555', name: '?' };
+      const d = sprite(`<div class="tcard" style="background:linear-gradient(160deg,${R.color},#15121b 120%)">${art(e.role, 46)}<div>${esc(R.name)}</div></div>`, { x: P.x, y: P.y - 40 }, 'tossed');
+      d.animate([{ transform: 'translate(-50%,-50%) rotateY(90deg)' }, { transform: 'translate(-50%,-50%) rotateY(0deg) scale(1.2)', offset: .3 }, { transform: 'translate(-50%,-50%) scale(1.2)', offset: .8 }, { transform: 'translate(-50%,-50%) rotateY(90deg)', opacity: 0 }], { duration: 1500, fill: 'forwards' });
+      setTimeout(() => d.remove(), 1550); return 1400;
+    }
+    case 'swap': {
+      for (let i = 0; i < 2; i++) setTimeout(() => { const c = sprite('<div class="tcard back"></div>', C, 'tossed'); const f = fly(c, C, P, 500, { arc: 40, rot: 180 }); f.onfinish = () => { const b = fly(c, P, C, 500, { arc: 40, rot: 180, fadeEnd: true }); b.onfinish = () => c.remove(); }; }, i * 200);
+      return 1300;
+    }
+  }
+  return 0;
+}
+function shake(pid) {
+  const el = pid === (lastView && lastView.me) ? document.querySelector('.hand') : document.querySelector(`.seat[data-pid="${CSS.escape(pid)}"]`);
+  if (el) el.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-4px 0' }, { translate: '0 0' }], { duration: 400 });
+}
 
 // ---------- boot ----------
 if (roomParam && params.get('host') === '1') {

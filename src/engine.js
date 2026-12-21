@@ -202,7 +202,7 @@ class Game {
     const o = this.options(pid);
     if (!o.challenge) throw new Error("You can't challenge now.");
     const challenger = this.P(pid);
-    this.fx('challenge', { p: pid });
+    this.fx('challenge', { p: pid, t: this.resp && this.resp.kind === 'block' ? this.pending.block.by : this.pending.actor });
     const kind = this.resp.kind; this.resp = null;
     if (kind === 'action') {
       const A = ACTIONS[this.pending.action];

@@ -448,7 +448,7 @@ class Game {
     const o = this.options(pid);
     if (!o.challenge) throw new Error("You can't challenge now.");
     const challenger = this.P(pid);
-    this.fx('challenge', { p: pid });
+    this.fx('challenge', { p: pid, t: this.resp && this.resp.kind === 'block' ? this.pending.block.by : this.pending.actor });
     const kind = this.resp.kind; this.resp = null;
     if (kind === 'action') {
       const A = ACTIONS[this.pending.action];
@@ -807,7 +807,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21n';
+const BUILD = '2026-12-21o';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -1642,7 +1642,13 @@ function playFx(e) {
       return 900;
     }
     case 'block': pop(`<div class="shield">🛡️</div>`, P, 1200, 'blockfx'); return 1000;
-    case 'challenge': pop('<div class="bigtxt">🤨 CHALLENGE!</div>', C, 1200); return 1000;
+    case 'challenge': {  // OBJECTION! burst (objection.js); falls back to the old pop if it didn't load
+      if (window.BluffFX && lastView) {
+        BluffFX.objection({ by: nameOf(lastView, e.p), target: e.t ? nameOf(lastView, e.t) : '', shake: document.querySelector('.tablewrap') || document.body });
+        return 1800;
+      }
+      pop('<div class="bigtxt">🤨 CHALLENGE!</div>', C, 1200); return 1000;
+    }
     case 'reveal': {
       const R = ROLES[e.role] || { color: '#555', name: '?' };
       const d = sprite(`<div class="tcard" style="background:linear-gradient(160deg,${R.color},#15121b 120%)">${art(e.role, 46)}<div>${esc(R.name)}</div></div>`, { x: P.x, y: P.y - 40 }, 'tossed');
@@ -1673,5 +1679,6 @@ if (roomParam && params.get('host') === '1') {
   renderHome('Your old room closed when the page reloaded. Create a new one.');
 } else renderHome();
 </script>
+<script src="objection.js?v=1"></script>
 </body>
 </html>

@@ -358,6 +358,13 @@ function art(key, size = 24) {
 const $app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PREFIX = 'bluffcity-v1-';
+// Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
+// build is out, reload once so everyone plays the latest version.
+const BUILD = '2026-12-21b';
+fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
+  t = t.trim(); const q = new URLSearchParams(location.search);
+  if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
+}).catch(() => {});
 const params = new URLSearchParams(location.search);
 let roomParam = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 let myToken = sessionStorage.getItem('bc_token'); if (!myToken) { myToken = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('bc_token', myToken); }

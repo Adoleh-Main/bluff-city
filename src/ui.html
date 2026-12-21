@@ -159,6 +159,14 @@ button{display:inline-flex;align-items:center;gap:6px}
 .cardback{background:repeating-linear-gradient(45deg,#3b2f55,#3b2f55 10px,#2d2442 10px,#2d2442 20px);border:2px solid #574a78;justify-content:center;font-size:40px}
 @media (prefers-reduced-motion:reduce){.turnbar.mine,.turnbar.danger,.blink{animation:none}.blink{box-shadow:0 0 0 3px #ffd54a}}
 
+
+/* Scene art: title crowd on the start/lobby page, card-room table in game */
+body:not(.ingame){background:linear-gradient(to bottom,#14121a00 35%,#14121acc 75%,#14121a 98%) top center/min(100%,640px) auto no-repeat,url('pics/scene/title.jpg?v=1') top center/min(100%,640px) auto no-repeat,#14121a}
+body:not(.ingame) h1{font-size:40px;margin-top:4px}
+body:not(.ingame) .sub{margin-top:calc(min(100vw,640px)*.6);text-shadow:0 1px 6px #000}
+body:not(.ingame) h1{text-shadow:0 2px 12px #000,0 0 3px #000}
+body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room.jpg?v=1') center/cover no-repeat fixed,#14121a}
+.felt,.tablewrap .felt{background:url('pics/scene/felt.jpg?v=1') center/100% 100% no-repeat;border:0}
 </style>
 </head>
 <body>
@@ -360,7 +368,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const PREFIX = 'bluffcity-v1-';
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21c';
+const BUILD = '2026-12-21d';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }

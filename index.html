@@ -99,6 +99,9 @@ body.ingame #app{flex:1;display:flex;flex-direction:column;min-height:0}
 .sheet .mycards .card{width:86px;min-height:0;padding:6px}
 .sheet .mycards .card .ic .art{width:52px;height:52px}
 .sheet .mycards .card .pw{display:none}
+.sheet .mycards .card.full{width:min(calc((100vw - 90px) / 2),140px);padding:0}
+.sheet:has(.mycards .card.full){max-height:78vh}
+.sheet .mycards .card.sel{transform:translateY(-6px);box-shadow:0 0 0 3px var(--gold),0 8px 20px #000a}
 .sheet .cardback{height:100px}
 .sheet .cardback .ic{font-size:34px}
 .sheet .win{font-size:20px}
@@ -198,6 +201,9 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
   .sheet{font-size:17px;max-width:900px;margin:0 auto}
   .sheet button{font-size:17px;padding:12px 16px}
   .sheet .art{width:34px;height:34px}
+  .sheet .mycards{gap:18px}
+  .sheet .mycards .card.full{width:clamp(150px,13vw,210px)}
+  .sheet:has(.mycards){max-height:80vh}
   .drawer{width:min(40vw,440px);font-size:16px}
   .drawer.refd{width:min(44vw,500px)}
   .refrow .rt{font-size:15px}.refrow .rt b{font-size:16px}
@@ -776,7 +782,7 @@ if (window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches)
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21g';
+const BUILD = '2026-12-21h';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }

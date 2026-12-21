@@ -815,7 +815,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-22b';
+const BUILD = '2026-12-22c';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -1260,6 +1260,10 @@ function mountLiving() {
     const c = el.parentNode;
     LivingCards.mount(el, c.dataset.role, { keep: (c.closest('.hand') ? 'h' + c.dataset.hand : 's' + i) + c.dataset.role });
   });
+  // your two cards play off each other (a coin tossed over, lightning arcing across...), but not while
+  // something is open over them or a big effect is playing
+  const hand = [...document.querySelectorAll('.hand .card.full:not(.dead) .lcw')];
+  if (hand.length === 2 && LivingCards.pair) LivingCards.pair(hand, { when: () => !document.querySelector('.handzone .sheet, .overlay, #zoomcard.show, .bsm, .bfx') });
 }
 // ===== Challenge "electric line": crackling bolt between challenger and the challenged =====
 let duelState = null, duelTimer = null;
@@ -1714,7 +1718,7 @@ if (roomParam && params.get('host') === '1') {
 } else renderHome();
 </script>
 <script src="objection.js?v=1"></script>
-<script src="living-cards.js?v=1"></script>
+<script src="living-cards.js?v=2"></script>
 <script src="summon.js?v=2"></script>
 </body>
 </html>

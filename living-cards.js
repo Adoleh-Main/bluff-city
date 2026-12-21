@@ -538,7 +538,7 @@
   };
 
   /* ---------- the engine ---------- */
-  var cards = [], raf = 0, last = 0, T = 0, backup = 0;
+  var cards = [], raf = 0, last = 0, T = 0, backup = 0, SPEED = 1;   // SPEED: slow motion for testing
   // keep going even where a host page pauses requestAnimationFrame: a timer steps in if a frame is late
   function schedule() { raf = requestAnimationFrame(frame); clearTimeout(backup); backup = setTimeout(function () { if (raf) { cancelAnimationFrame(raf); frame(performance.now()); } }, 60); }
   var gyro = null;
@@ -562,7 +562,7 @@
     var cv = document.createElement('canvas'); cv.className = 'lc-fx';
     var glare = document.createElement('div'); glare.className = 'lc-glare';
     el.appendChild(cv); el.appendChild(glare);
-    var c = { el: el, cv: cv, ctx: cv.getContext('2d'), glare: glare, scene: scene, s: {}, SPR: SPR,
+    var c = { el: el, cv: cv, ctx: cv.getContext('2d'), glare: glare, scene: scene, key: key, s: {}, SPR: SPR, mate: null, react: null,
       tx: 0, ty: 0, px: 0, py: 0, hover: false, lastInput: -9, dpr: 1, w: 0, h: 0 };
     var kept = opts && opts.keep && KEPT[opts.keep];
     if (kept && kept.key === key) { c.s = kept.s; c.px = kept.px; c.py = kept.py; } else scene.init(c.s);
@@ -589,8 +589,9 @@
     raf = 0;
     cards = cards.filter(function (c) { return c.el.isConnected; });
     if (!cards.length) return;
-    var dt = last ? Math.min((now - last) / 1000, .05) : .016; last = now; T += dt;
+    var dt = (last ? Math.min((now - last) / 1000, .05) : .016) * SPEED; last = now; T += dt;
     for (var i = 0; i < cards.length; i++) { try { tick(cards[i], dt); } catch (err) { console.error(err); } }
+    try { stepPairs(dt); } catch (err) { console.error(err); }
     schedule();
   }
 
@@ -600,12 +601,16 @@
     // where the card should lean: pointer > phone tilt > slow idle sway
     var gx, gy;
     if (c.hover) { gx = c.tx; gy = c.ty; }
+    else if (c.mate && c.mate.hover) {   // its neighbour is being looked at: lean toward it
+      var mr = c.mate.el.getBoundingClientRect(); gx = (mr.left + mr.width / 2 > r.left + r.width / 2 ? .8 : -.8); gy = -.15;
+    }
     else if (gyro) { gx = gyro.x; gy = gyro.y; }
     else { gx = Math.sin(T * .9 + r.left * .01) * 1; gy = Math.sin(T * .63 + 1) * .7; }
     c.px += (gx - c.px) * Math.min(1, dt * 5); c.py += (gy - c.py) * Math.min(1, dt * 5);
     if (c.keep && KEPT[c.keep] && KEPT[c.keep].s === c.s) { KEPT[c.keep].px = c.px; KEPT[c.keep].py = c.py; }
     var k = reduce ? 0 : 1;
-    c.el.style.transform = 'perspective(900px) rotateY(' + (c.px * 14 * k).toFixed(2) + 'deg) rotateX(' + (-c.py * 14 * k).toFixed(2) + 'deg)' + (c.hover ? ' scale(1.03)' : '');
+    var bump = c.react ? Math.max(0, 1 - (T - c.react.t) / .45) : 0;   // a quick jolt when something from its neighbour hits it
+    c.el.style.transform = 'perspective(900px) rotateY(' + (c.px * 14 * k).toFixed(2) + 'deg) rotateX(' + (-c.py * 14 * k).toFixed(2) + 'deg)' + ' scale(' + ((c.hover ? 1.03 : 1) + bump * .05 * k).toFixed(3) + ')';
     c.glare.style.setProperty('--gx', (50 + c.px * 40).toFixed(1) + '%');
     c.glare.style.setProperty('--gy', (40 + c.py * 40).toFixed(1) + '%');
     c.glare.style.opacity = (.5 + Math.hypot(c.px, c.py) * .5).toFixed(2);
@@ -616,6 +621,11 @@
     ctx.setTransform(m, 0, 0, c.dpr * c.h / CH, 0, 0);
     if (!reduce) c.scene.draw(ctx, c.s, T, c.SPR);
     foil(ctx, c, T);
+    if (c.react && !reduce) {
+      var ra = (T - c.react.t) / .6;
+      if (ra < 1) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = (1 - ra) * .4; ctx.fillStyle = 'rgb(' + c.react.rgb + ')'; ctx.fillRect(0, 0, CW, CH); }
+      else c.react = null;
+    }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 
@@ -646,5 +656,172 @@
     ctx.restore();
   }
 
-  window.LivingCards = { mount: mount, scenes: SCENES, has: function (k) { return !!SCENES[ROLE[k] || k]; } };
+  /* ---------- cards in the same hand play off each other ----------
+   * LivingCards.pair([elA, elB], {when}) links two mounted cards. Every few seconds one of them
+   * reaches over to the other, drawn on a see-through layer laid over both: the Monopolist
+   * tosses it a coin, the Dictator arcs lightning into it, the Bodyguard throws his shield around
+   * it, and so on. The card that gets hit jolts and flashes. Hovering one makes the other lean
+   * toward it. when(): optional check, return false to hold the show (e.g. a menu is over them).
+   */
+  var PAIRS = [], PAIRNEXT = {};
+  function pair(els, opts) {
+    var cs = els.map(function (e) { return e && e.__lc; }).filter(Boolean);
+    if (cs.length !== 2) return null;
+    PAIRS = PAIRS.filter(function (p) {
+      if (cs.indexOf(p.a) < 0 && cs.indexOf(p.b) < 0) return true;
+      p.cv.remove(); return false;
+    });
+    var cv = document.createElement('canvas');
+    cv.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:' + ((opts && opts.z) || 15);
+    document.body.appendChild(cv);
+    var key = cs[0].key + '+' + cs[1].key;
+    var p = { a: cs[0], b: cs[1], cv: cv, ctx: cv.getContext('2d'), ev: null, key: key, when: opts && opts.when };
+    cs[0].mate = cs[1]; cs[1].mate = cs[0];
+    if (!PAIRNEXT[key]) PAIRNEXT[key] = { next: T + 2.5, turn: 0 };
+    PAIRS.push(p);
+    return p;
+  }
+  // a point on a card, from card pixels to the screen
+  function cpt(c, x, y) { var r = c.el.getBoundingClientRect(); return { x: r.left + x / CW * r.width, y: r.top + y / CH * r.height }; }
+  function cmid(c) { return cpt(c, CW / 2, CH * .4); }
+  function hit(c, rgb) { c.react = { t: T, rgb: rgb }; }
+  function arc(a, b, u, h) { return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u - Math.sin(u * Math.PI) * h }; }
+  function coin(ctx, x, y, r, spin) {
+    blit(ctx, G('255,200,90'), x, y, r * 2.6, .7);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    var w = Math.max(.15, Math.abs(Math.cos(spin)));
+    var g = ctx.createRadialGradient(x - r * .3, y - r * .3, 0, x, y, r);
+    g.addColorStop(0, '#fff6c0'); g.addColorStop(.45, '#ffd34d'); g.addColorStop(1, '#a06a00');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, r * w, r, 0, 0, 7); ctx.fill();
+    ctx.globalCompositeOperation = 'lighter';
+  }
+  function once(ev, name) { if (ev[name]) return false; ev[name] = 1; return true; }
+
+  // what each character does to its neighbour
+  function pickEvent(k, other) {
+    if (k === other) return 'twin';
+    return { tycoon: 'coin', thief: other === 'tycoon' ? 'steal' : 'flip', general: 'bolt', blocker: 'shield',
+      assassin: other === 'blocker' ? 'wireShield' : 'wire', trickster: 'float', medic: 'pulse' }[k] || 'twin';
+  }
+  var EVENTS = {
+    coin: { dur: 1.1, draw: function (ctx, u, e) {     // the Monopolist tosses a coin over
+      var a = cpt(e.from, 357, 128), b = cmid(e.to);
+      for (var i = 4; i >= 0; i--) { var q = arc(a, b, Math.max(0, u - i * .035), 110); blit(ctx, G('255,210,110'), q.x, q.y, 6 - i, .5 - i * .1); }
+      var p = arc(a, b, u, 110); coin(ctx, p.x, p.y, 9 * e.sc, u * 22);
+      if (u > .9 && once(e, 'h')) hit(e.to, '255,200,90');
+      if (u > .9) blit(ctx, STAR('255,220,150'), b.x, b.y, 30 * (1 - u) * 10, 1);
+    } },
+    steal: { dur: 1.2, draw: function (ctx, u, e) {    // the Dishonored lifts a coin off the Monopolist
+      var a = cpt(e.to, 357, 128), b = cpt(e.from, 66, 162);
+      if (u < .25) blit(ctx, G('70,214,203'), a.x, a.y, 26, Math.sin(u / .25 * Math.PI));
+      if (u > .15) { var v = (u - .15) / .85, p = arc(a, b, v, 80); coin(ctx, p.x, p.y, 8 * e.sc, v * 18); if (v > .95 && once(e, 'h')) hit(e.from, '70,214,203'); }
+      if (u > .1 && once(e, 'g')) hit(e.to, '255,200,90');
+    } },
+    flip: { dur: 1.4, draw: function (ctx, u, e) {     // the Dishonored flips his coin over and catches it back
+      var a = cpt(e.from, 66, 162), b = cmid(e.to), go = u < .5, v = go ? u * 2 : (u - .5) * 2;
+      var p = go ? arc(a, b, v, 90) : arc(b, a, v, 90); coin(ctx, p.x, p.y, 8 * e.sc, u * 30);
+      if (!go && once(e, 'h')) hit(e.to, '70,214,203');
+    } },
+    bolt: { dur: .8, draw: function (ctx, u, e) {      // the Dictator's finger arcs lightning into it
+      var a = cpt(e.from, 335, 268), b = cmid(e.to);
+      if (!e.pts || e.age - e.gen > .06) { e.pts = makeBolt(a.x, a.y, b.x, b.y, Math.hypot(b.x - a.x, b.y - a.y) * .18); e.gen = e.age; }
+      var on = u < .2 || (u > .3 && u < .55) || (u > .62 && u < .72);
+      if (on) { drawBolt(ctx, e.pts, '190,140,255', 1); blit(ctx, G('190,130,255'), b.x, b.y, 40, .6); blit(ctx, G('220,190,255'), a.x, a.y, 14, .9); }
+      if (u > .05 && once(e, 'h')) hit(e.to, '170,110,255');
+      if (u > .62 && once(e, 'h2')) hit(e.to, '170,110,255');
+    } },
+    shield: { dur: 1.3, draw: function (ctx, u, e) {   // the Bodyguard throws his shield around it
+      var a = cpt(e.from, 333, 262), r = e.to.el.getBoundingClientRect(), b = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      var go = Math.min(1, u / .35), p = { x: a.x + (b.x - a.x) * go, y: a.y + (b.y - a.y) * go }, R = (.15 + .55 * go) * r.height, al = u < .35 ? 1 : Math.max(0, 1 - (u - .6) / .4);
+      ctx.globalAlpha = al * .9; ctx.strokeStyle = '#9ad8ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(p.x, p.y, R * .72, R, 0, 0, 7); ctx.stroke();
+      ctx.globalAlpha = al * .18; ctx.fillStyle = '#5fb0ff'; ctx.fill();
+      ctx.globalAlpha = al * .7; ctx.lineWidth = 1; ctx.beginPath();
+      for (var i = 0; i < 18; i++) { var an = i / 18 * Math.PI * 2 + T; ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(an) * R * .72, p.y + Math.sin(an) * R); }
+      ctx.stroke();
+      if (u > .35 && once(e, 'h')) hit(e.to, '110,190,255');
+    } },
+    wire: { dur: 1.1, draw: function (ctx, u, e) {     // the Hitman's wire stretches over to it
+      var a = cpt(e.from, 368, 239), tr = e.to.el.getBoundingClientRect(), fr = e.from.el.getBoundingClientRect();
+      if (tr.left < fr.left) a = cpt(e.from, 97, 241);
+      var b = cmid(e.to), v = Math.min(1, u / .3), al = u < .7 ? 1 : (1 - u) / .3, x = a.x + (b.x - a.x) * v, y = a.y + (b.y - a.y) * v;
+      ctx.globalAlpha = al; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(x, y); ctx.stroke();
+      var g = (u * 2.2) % 1; blit(ctx, G('230,238,255'), a.x + (x - a.x) * g, a.y + (y - a.y) * g, 12, al);
+      if (u > .3 && once(e, 'h')) hit(e.to, '230,235,255');
+    } },
+    wireShield: { dur: 1.2, draw: function (ctx, u, e) {   // the Hitman's wire whips at the Bodyguard, who stops it cold
+      var a = cpt(e.from, 368, 239), fr = e.from.el.getBoundingClientRect(), tr = e.to.el.getBoundingClientRect();
+      if (tr.left < fr.left) a = cpt(e.from, 97, 241);
+      var b = cpt(e.to, 333, 262), v = Math.min(1, u / .35), x = a.x + (b.x - a.x) * v, y = a.y + (b.y - a.y) * v;
+      if (u < .6) { ctx.globalAlpha = 1; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(x, y); ctx.stroke(); }
+      if (u > .35) {
+        var w = (u - .35) / .65; ctx.globalAlpha = 1 - w; ctx.strokeStyle = '#9ad8ff'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(b.x, b.y, 10 + w * 50, 0, 7); ctx.stroke();
+        for (var i = 0; i < 8; i++) { var an = i / 8 * 6.28 + 1; blit(ctx, G('140,210,255'), b.x + Math.cos(an) * w * 60, b.y + Math.sin(an) * w * 40, 4, 1 - w); }
+        if (once(e, 'h')) { hit(e.to, '110,190,255'); hit(e.from, '230,235,255'); }
+      }
+    } },
+    float: { dur: 1.6, draw: function (ctx, u, e) {    // one of the Exchange's cards drifts over and comes back
+      var a = cpt(e.from, 380, 150), b = cmid(e.to), go = u < .5, v = go ? u * 2 : (u - .5) * 2, p = go ? arc(a, b, v, 70) : arc(b, a, v, 70);
+      var fl = Math.cos(u * 12);
+      blit(ctx, G('255,110,150'), p.x, p.y, 22, .6);
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.sin(u * 9) * .5); ctx.scale(Math.max(.12, Math.abs(fl)) * e.sc, e.sc);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      ctx.fillStyle = fl > 0 ? '#fbf6f0' : '#8c1028'; roundRect(ctx, -9, -13, 18, 26, 3); ctx.fill();
+      if (fl > 0) { ctx.fillStyle = '#d0213c'; ctx.font = 'bold 13px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('\u2666', 0, 1); }
+      ctx.restore(); ctx.globalCompositeOperation = 'lighter';
+      if (!go && once(e, 'h')) hit(e.to, '255,90,120');
+    } },
+    pulse: { dur: 1.3, draw: function (ctx, u, e) {    // the Doctor's heartbeat runs across into it
+      var a = cpt(e.from, 68, 67), b = cmid(e.to), n = 40, upto = Math.min(n, Math.floor(u / .6 * n)), al = u < .7 ? 1 : (1 - u) / .3;
+      var dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+      ctx.globalAlpha = al; ctx.strokeStyle = '#ffb36b'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.beginPath();
+      for (var i = 0; i <= upto; i++) {
+        var t = i / n, spike = t > .42 && t < .58 ? [0, -.3, 1, -.6, .4, 0][Math.floor((t - .42) / .16 * 6)] || 0 : 0, o = spike * 26;
+        var x = a.x + dx * t + nx * o, y = a.y + dy * t + ny * o; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        if (i === upto) blit(ctx, G('255,170,80'), x, y, 10, al);
+      }
+      ctx.stroke();
+      if (u > .6 && once(e, 'h')) hit(e.to, '255,150,60');
+    } },
+    twin: { dur: 1, draw: function (ctx, u, e) {       // two of the same: a beam links them and both light up
+      var a = cmid(e.from), b = cmid(e.to), al = Math.sin(u * Math.PI);
+      var g = ctx.createLinearGradient(a.x, a.y, b.x, b.y); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = al; ctx.strokeStyle = g; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      if (u > .3 && once(e, 'h')) { var col = e.from.scene.foil || '#ffffff', rgb = parseInt(col.slice(1, 3), 16) + ',' + parseInt(col.slice(3, 5), 16) + ',' + parseInt(col.slice(5, 7), 16); hit(e.from, rgb); hit(e.to, rgb); }
+    } }
+  };
+  function stepPairs(dt) {
+    for (var i = PAIRS.length - 1; i >= 0; i--) {
+      var p = PAIRS[i];
+      if (!p.a.el.isConnected || !p.b.el.isConnected) {
+        p.cv.remove(); if (p.a.mate === p.b) p.a.mate = null; if (p.b.mate === p.a) p.b.mate = null; PAIRS.splice(i, 1); continue;
+      }
+      var ra = p.a.el.getBoundingClientRect(), rb = p.b.el.getBoundingClientRect(), m = 90;
+      var L = Math.min(ra.left, rb.left) - m, Tp = Math.min(ra.top, rb.top) - m * 1.6, w = Math.max(ra.right, rb.right) + m - L, h = Math.max(ra.bottom, rb.bottom) + m - Tp;
+      var dpr = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(w * dpr), H = Math.round(h * dpr);
+      if (p.cv.width !== W || p.cv.height !== H) { p.cv.width = W; p.cv.height = H; p.cv.style.width = w + 'px'; p.cv.style.height = h + 'px'; }
+      p.cv.style.transform = 'translate(' + L + 'px,' + Tp + 'px)';
+      var ctx = p.ctx; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+      ctx.setTransform(dpr, 0, 0, dpr, -L * dpr, -Tp * dpr);   // draw in screen coordinates
+      var st = PAIRNEXT[p.key], ok = !reduce && (!p.when || p.when()) && ra.width > 2 && rb.width > 2;
+      if (!p.ev && ok && T >= st.next) {
+        var from = st.turn % 2 ? p.b : p.a, to = from === p.a ? p.b : p.a; st.turn++;
+        var name = pickEvent(from.key, to.key), E = EVENTS[name];
+        p.ev = { name: name, dur: E.dur, draw: E.draw, from: from, to: to, age: 0, sc: Math.max(.9, ra.width / 110) };
+      }
+      if (p.ev) {
+        p.ev.age += dt; var u = p.ev.age / p.ev.dur;
+        if (u >= 1 || !ok) { p.ev = null; st.next = T + rnd(4, 7); }
+        else { ctx.globalCompositeOperation = 'lighter'; p.ev.draw(ctx, u, p.ev); }
+      }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+  // for testing: play a reaction right now
+  function play(p, name, fromB) {
+    var E = EVENTS[name]; if (!p || !E) return;
+    var from = fromB ? p.b : p.a; p.ev = { name: name, dur: E.dur, draw: E.draw, from: from, to: from === p.a ? p.b : p.a, age: 0, sc: Math.max(.9, from.el.getBoundingClientRect().width / 110) };
+  }
+
+  window.LivingCards = { mount: mount, pair: pair, play: play, speed: function (v) { SPEED = v; }, scenes: SCENES, has: function (k) { return !!SCENES[ROLE[k] || k]; } };
 })();

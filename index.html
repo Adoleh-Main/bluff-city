@@ -360,7 +360,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const PREFIX = 'bluffcity-v1-';
 const params = new URLSearchParams(location.search);
 let roomParam = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-let myToken = localStorage.getItem('bc_token'); if (!myToken) { myToken = Math.random().toString(36).slice(2, 10); localStorage.setItem('bc_token', myToken); }
+let myToken = sessionStorage.getItem('bc_token'); if (!myToken) { myToken = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('bc_token', myToken); }
 let myName = localStorage.getItem('bc_name') || '';
 let mode = null;            // 'host' | 'client'
 let peer = null;

@@ -3,14 +3,14 @@ const ROLES = {
   tycoon:    { name: 'Tycoon',    icon: '💼', color: '#8e44ad', power: 'Interest: take 3 coins.', block: 'Blocks Medium Wage.' },
   hitman:    { name: 'Hitman',    icon: '🗡️', color: '#c0392b', power: 'Stand User: pay 3, target loses a card.', block: '' },
   bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks a Stand User on you. Blocks Medium Wage.' },
-  smuggler:  { name: 'Smuggler',  icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
+  smuggler:  { name: 'Sori',      icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
   fixer:     { name: 'Clone',     icon: '🧬', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks Give Me That Shit on you.' },
 };
 const ACTIONS = {
   wage:      { name: 'Wage',      desc: 'Take 1 coin. Safe.', cost: 0 },
   handout:   { name: 'Medium Wage', desc: 'Take 2 coins. Anyone can block with Tycoon or Bodyguard.', cost: 0, blockers: ['tycoon', 'bodyguard'], anyoneBlocks: true },
   racket:    { name: 'Interest',  desc: 'Claim Tycoon: take 3 coins.', cost: 0, claim: 'tycoon' },
-  shakedown: { name: 'Give Me That Shit', desc: 'Claim Smuggler: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
+  shakedown: { name: 'Give Me That Shit', desc: 'Claim Sori: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
   hit:       { name: 'Stand User', desc: 'Claim Hitman: pay 3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
   swap:      { name: 'Swap',      desc: 'Claim Clone: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
   takedown:  { name: 'DIE',  desc: 'Pay 7: a player loses a card. Cannot be stopped.', cost: 7, target: true },

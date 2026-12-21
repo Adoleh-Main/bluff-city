@@ -167,6 +167,17 @@ body:not(.ingame) .sub{margin-top:calc(min(100vw,640px)*.6);text-shadow:0 1px 6p
 body:not(.ingame) h1{text-shadow:0 2px 12px #000,0 0 3px #000}
 body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room.jpg?v=1') center/cover no-repeat fixed,#14121a}
 .felt,.tablewrap .felt{background:url('pics/scene/felt.jpg?v=1') center/100% 100% no-repeat;border:0}
+.drawer.refd{top:4vh;z-index:38;height:min(90vh,720px);width:min(92vw,380px)}
+.drawer.refd .drawertab{background:#b48cff;top:calc(20vh + 122px)}
+.drawer.refd.open{z-index:41}
+.refcard{overflow-y:auto;flex:1;margin-top:8px;padding-right:2px}
+.refrow{display:flex;gap:8px;align-items:flex-start;padding:7px 4px;border-bottom:1px solid var(--line)}
+.refrow .art{flex:none;border-radius:8px}
+.refrow .rt{flex:1;min-width:0;font-size:12.5px;line-height:1.35}
+.refrow .rt b{font-size:13.5px}
+.refrow .cost{color:var(--gold);font-weight:700}
+.refrow .blk{color:#9fd3ff}
+.refh{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:10px 0 2px}
 </style>
 </head>
 <body>
@@ -368,7 +379,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const PREFIX = 'bluffcity-v1-';
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21d';
+const BUILD = '2026-12-21e';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -754,6 +765,7 @@ function chatToast() {
 function markChatSeen() { const l = lastView && lastView.chat; if (l && l.length) seenChat = Math.max(seenChat, l[l.length - 1].id); const d = document.querySelector('#chattab .dot'); if (d) d.remove(); }
 function setChat(open) {
   if (open && logOpen) { logOpen = false; const ld = document.getElementById('logdrawer'); if (ld) ld.classList.remove('open'); }
+  if (open && refOpen) { refOpen = false; const rd = document.getElementById('refdrawer'); if (rd) rd.classList.remove('open'); }
   chatOpen = open; const t = document.getElementById('chattoast'); if (t && open) t.classList.remove('show'); const d = document.getElementById('chatdrawer'); if (!d) return;
   d.classList.toggle('open', open);
   if (open) { markChatSeen(); const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight; setTimeout(() => { const i = document.getElementById('chatin'); if (i) i.focus(); }, 250); }
@@ -946,11 +958,28 @@ function renderGame(v) {
       ['hc', !c.dead && (o.actions.length || loseOwn) ? 'pick' : '', v.phase === 'lose' && v.loser === v.me && !c.dead ? 'blink' : '', myTurnIdle && !c.dead ? 'glowcard' : ''].join(' '),
       `data-hand="${i}" data-lose="${i}" style="--r:${(i - (me.cards.length - 1) / 2) * 7}deg"`)).join('')}</div>
   </div>`;
-  h += chatHTML(v) + logHTML(v) + menuHTML(v);
+  h += chatHTML(v) + logHTML(v) + refHTML() + menuHTML(v);
   return h;
 }
 
-let logOpen = false, menuOpen = false;
+let logOpen = false, menuOpen = false, refOpen = false;
+// Quick-reference card: every move and character, built from ACTIONS/ROLES so names stay in sync
+function refHTML() {
+  const eff = A => esc(A.desc.replace(/^Claim [^:]+:\s*/, ''));
+  const blockedBy = k => (ACTIONS[k].blockers || []).map(r => ROLES[r].name).join(' or ');
+  const blocks = r => Object.entries(ACTIONS).filter(([, A]) => (A.blockers || []).includes(r)).map(([, A]) => A.name).join(', ');
+  const general = Object.entries(ACTIONS).filter(([, A]) => !A.claim).map(([k, A]) => `<div class="refrow">${art(k, 34)}<div class="rt"><b>${A.name}</b>${A.cost ? ` <span class="cost">$${A.cost}</span>` : ''}<br>${eff(A)}${A.blockers && !/block/i.test(A.desc) ? ` <span class="blk">Blocked by ${blockedBy(k)}.</span>` : ''}</div></div>`).join('');
+  const chars = ROLE_KEYS.map(r => { const R = ROLES[r]; const e = Object.entries(ACTIONS).find(([, A]) => A.claim === r); const b = blocks(r);
+    return `<div class="refrow">${art(r, 40)}<div class="rt"><b>${R.name}</b>${R.copies ? ` <span class="mute">(only ${R.copies})</span>` : ''}<br>${e ? `<b>${e[1].name}</b>${e[1].cost ? ` <span class="cost">$${e[1].cost}</span>` : ''}: ${eff(e[1])}${e[1].blockers && !/block/i.test(e[1].desc) ? ` <span class="blk">Blocked by ${blockedBy(e[0])}.</span>` : ''}` : '<span class="mute">No move of its own.</span>'}${b ? `<br><span class="blk">🛡 Blocks: ${b}.</span>` : ''}</div></div>`; }).join('');
+  return `<div id="refdrawer" class="drawer refd ${refOpen ? 'open' : ''}"><button id="reftab" class="drawertab" aria-label="Character guide">🃏</button>
+    <div class="drawerbody"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>🃏 Who does what</b><button id="refclose" class="small" style="padding:6px 10px">✕</button></div>
+    <div class="refcard"><div class="refh">Anyone can do</div>${general}<div class="refh">Characters (claim them, true or not)</div>${chars}
+    <div class="small mute" style="margin-top:8px">With 10 or more coins you must play DIE. Anyone can challenge a claim: if it was a lie, the liar loses a card; if it was true, the challenger does.</div></div></div></div>`;
+}
+function setRef(open) {
+  refOpen = open; const d = document.getElementById('refdrawer'); if (d) d.classList.toggle('open', open);
+  if (open) { setChat(false); logOpen = false; const ld = document.getElementById('logdrawer'); if (ld) ld.classList.remove('open'); }
+}
 function logHTML(v) {
   return `<div id="logdrawer" class="drawer logd ${logOpen ? 'open' : ''}"><button id="logtab" class="drawertab" aria-label="Table talk">📜</button>
     <div class="drawerbody"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>📜 Table talk</b><button id="logclose" class="small" style="padding:6px 10px">✕</button></div>
@@ -1042,7 +1071,9 @@ function bindGame(v) {
   const ag = document.getElementById('again'); if (ag) ag.onclick = hostNewGame;
   // hand: tap your cards to open / close your moves
   if (v.options.actions.length) q('[data-hand]').forEach(el => el.onclick = () => { if (ui.picking) ui.picking = null; else ui.handOpen = !ui.handOpen; render(); });
-  const lt = document.getElementById('logtab'); if (lt) lt.onclick = () => { logOpen = !logOpen; if (logOpen) setChat(false); document.getElementById('logdrawer').classList.toggle('open', logOpen); const l = document.getElementById('log'); if (l) l.scrollTop = l.scrollHeight; };
+  const lt = document.getElementById('logtab'); if (lt) lt.onclick = () => { logOpen = !logOpen; if (logOpen) { setChat(false); setRef(false); } document.getElementById('logdrawer').classList.toggle('open', logOpen); const l = document.getElementById('log'); if (l) l.scrollTop = l.scrollHeight; };
+  const rt = document.getElementById('reftab'); if (rt) rt.onclick = () => setRef(!refOpen);
+  const rc = document.getElementById('refclose'); if (rc) rc.onclick = () => setRef(false);
   const lc = document.getElementById('logclose'); if (lc) lc.onclick = () => { logOpen = false; document.getElementById('logdrawer').classList.remove('open'); };
   const mb = document.getElementById('menubtn'); if (mb) mb.onclick = () => { menuOpen = true; render(); };
   const mc = document.getElementById('menuclose'); if (mc) mc.onclick = () => { menuOpen = false; render(); };

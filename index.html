@@ -169,16 +169,16 @@ const ROLES = {
   bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks an Eliminate or Execute on you. Blocks Medium Wage.' },
   smuggler:  { name: 'Sori',      icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
   fixer:     { name: 'Exchange',   icon: '🧬', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks Give Me That Shit on you.' },
-  dictator:  { name: 'The Dictator', icon: '🎖️', color: '#7f1d1d', power: 'Execute: pay $5, a player loses a card.', block: 'Blocks Interest.', copies: 1 },
+  dictator:  { name: 'The Hitler', icon: '🎖️', color: '#7f1d1d', power: 'Execute: pay $5, a player loses a card.', block: 'Blocks Interest.', copies: 1 },
 };
 const ACTIONS = {
   wage:      { name: '1 Coin',      desc: 'Take 1 coin. Safe.', cost: 0 },
   handout:   { name: 'Medium Wage', desc: 'Take 2 coins. Anyone can block with Jew or Bodyguard.', cost: 0, blockers: ['tycoon', 'bodyguard'], anyoneBlocks: true },
-  racket:    { name: 'Interest',  desc: 'Claim Jew: take 3 coins.', cost: 0, claim: 'tycoon', blockers: ['dictator'], anyoneBlocks: true },
+  racket:    { name: 'Interest',  desc: 'Claim Jew: take 3 coins.', cost: 0, claim: 'tycoon', blockers: ['Hitler'], anyoneBlocks: true },
   shakedown: { name: 'Give Me That Shit', desc: 'Claim Sori: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
   hit:       { name: 'Eliminate', desc: 'Claim Hitman: pay $3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
   swap:      { name: 'Swap',      desc: 'Claim Exchange: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
-  execute:   { name: 'Execute',   desc: 'Claim The Dictator: pay $5, a player loses a card. Bodyguard can block.', cost: 5, claim: 'dictator', target: true, blockers: ['bodyguard'] },
+  execute:   { name: 'Execute',   desc: 'Claim The Hitler: pay $5, a player loses a card. Bodyguard can block.', cost: 5, claim: 'dictator', target: true, blockers: ['bodyguard'] },
   takedown:  { name: 'DIE',  desc: 'Pay $7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
 };
 const ROLE_KEYS = Object.keys(ROLES);

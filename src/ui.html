@@ -524,7 +524,7 @@ function chatBadge(v) {
 function markChatSeen() { const l = lastView && lastView.chat; if (l && l.length) seenChat = Math.max(seenChat, l[l.length - 1].id); const b = document.getElementById('chatbadge'); if (b) b.remove(); }
 function bindChat() {
   const f = document.getElementById('chatform'); if (!f) return;
-  f.onsubmit = e => { e.preventDefault(); const i = document.getElementById('chatin'); sendChat(i.value); i.value = ''; i.focus(); markChatSeen(); };
+  f.onsubmit = e => { e.preventDefault(); const i = document.getElementById('chatin'); const t = i.value; i.value = ''; sendChat(t); const j = document.getElementById('chatin'); if (j) { j.value = ''; j.focus(); } markChatSeen(); };
   const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight;
   const b = document.getElementById('chatbadge'); if (b) b.onclick = () => { document.getElementById('chatpanel').scrollIntoView({ behavior: 'smooth', block: 'center' }); markChatSeen(); };
   if (chatObs) chatObs.disconnect();

@@ -212,6 +212,7 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
 /* Hover a full-art card (mouse) to see it big in the middle of the screen */
 #zoomcard{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .08s;background:#0008}
 #zoomcard.show{opacity:1}
+.card.full,.card.full img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
 #zoomcard img{height:min(86vh,820px);max-width:92vw;aspect-ratio:429/600;object-fit:contain;border-radius:22px;box-shadow:0 20px 60px #000c,0 0 0 2px #ffffff22;transform:scale(.92);transition:transform .15s}
 #zoomcard.show img{transform:none}
 </style>
@@ -763,27 +764,31 @@ function art(key, size = 24) {
 const $app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PREFIX = 'bluffcity-v1-';
-// Card zoom (mouse): hold the left button on a full-art card to see it big
-// in the middle of the screen; let go to close it. A quick click still plays the card.
-if (window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches) {
+// Card zoom (mouse and touch): press and hold a full-art card to see it big in the middle
+// of the screen; let go to close it. A quick click or tap still plays the card.
+{
   const zc = document.createElement('div'); zc.id = 'zoomcard'; zc.innerHTML = '<img alt="">'; document.body.appendChild(zc);
-  let holdTimer = null, zoomed = false;
-  document.addEventListener('mousedown', e => {
-    if (e.button !== 0) return;
-    const c = e.target.closest && e.target.closest('.card.full'); const im = c && c.querySelector('img'); if (!im) return;
-    e.preventDefault(); // no image drag while holding
-    clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => { zc.firstChild.src = im.src; zc.classList.add('show'); zoomed = true; }, 150);
-  });
+  let holdTimer = null, zoomed = false, startX = 0, startY = 0;
   const end = () => { clearTimeout(holdTimer); holdTimer = null; if (zoomed) zc.classList.remove('show'); };
-  document.addEventListener('mouseup', end);
+  document.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const c = e.target.closest && e.target.closest('.card.full'); const im = c && c.querySelector('img'); if (!im) return;
+    if (e.pointerType === 'mouse') e.preventDefault(); // no image drag while holding
+    clearTimeout(holdTimer); zoomed = false; startX = e.clientX; startY = e.clientY;
+    holdTimer = setTimeout(() => { zc.firstChild.src = im.src; zc.classList.add('show'); zoomed = true; }, e.pointerType === 'mouse' ? 150 : 250);
+  });
+  document.addEventListener('pointermove', e => { if (holdTimer && !zoomed && Math.hypot(e.clientX - startX, e.clientY - startY) > 12) { clearTimeout(holdTimer); holdTimer = null; } });
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
   window.addEventListener('blur', end);
+  // no "save image" menu on a long press
+  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.card.full')) e.preventDefault(); });
   // the click that ends a zoom shouldn't also play the card
   document.addEventListener('click', e => { if (zoomed) { zoomed = false; e.stopPropagation(); e.preventDefault(); } }, true);
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21k';
+const BUILD = '2026-12-21l';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }

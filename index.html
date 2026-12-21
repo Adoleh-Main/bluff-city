@@ -210,7 +210,7 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
 }
 
 /* Hover a full-art card (mouse) to see it big in the middle of the screen */
-#zoomcard{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .15s;background:#0008}
+#zoomcard{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .08s;background:#0008}
 #zoomcard.show{opacity:1}
 #zoomcard img{height:min(86vh,820px);max-width:92vw;aspect-ratio:429/600;object-fit:contain;border-radius:22px;box-shadow:0 20px 60px #000c,0 0 0 2px #ffffff22;transform:scale(.92);transition:transform .15s}
 #zoomcard.show img{transform:none}
@@ -763,7 +763,7 @@ function art(key, size = 24) {
 const $app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PREFIX = 'bluffcity-v1-';
-// Card zoom (mouse): hold the left button on a full-art card for 1 second to see it big
+// Card zoom (mouse): hold the left button on a full-art card to see it big
 // in the middle of the screen; let go to close it. A quick click still plays the card.
 if (window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches) {
   const zc = document.createElement('div'); zc.id = 'zoomcard'; zc.innerHTML = '<img alt="">'; document.body.appendChild(zc);
@@ -773,7 +773,7 @@ if (window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches)
     const c = e.target.closest && e.target.closest('.card.full'); const im = c && c.querySelector('img'); if (!im) return;
     e.preventDefault(); // no image drag while holding
     clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => { zc.firstChild.src = im.src; zc.classList.add('show'); zoomed = true; }, 1000);
+    holdTimer = setTimeout(() => { zc.firstChild.src = im.src; zc.classList.add('show'); zoomed = true; }, 150);
   });
   const end = () => { clearTimeout(holdTimer); holdTimer = null; if (zoomed) zc.classList.remove('show'); };
   document.addEventListener('mouseup', end);
@@ -783,7 +783,7 @@ if (window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches)
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-21j';
+const BUILD = '2026-12-21k';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }

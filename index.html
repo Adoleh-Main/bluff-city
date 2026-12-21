@@ -51,6 +51,12 @@ button:disabled{opacity:.35;cursor:not-allowed}
 .banner{padding:8px 12px;border-radius:10px;background:#3a2020;color:#ffd5d0;margin:8px 0}
 .win{font-size:24px;text-align:center;font-family:Georgia,serif;color:var(--gold)}
 details summary{cursor:pointer;font-weight:700}
+.chatlog{max-height:200px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.cm{background:#2a2635;border-radius:10px;padding:6px 10px;align-self:flex-start;max-width:85%;word-wrap:break-word}
+.cm b{color:var(--gold);margin-right:4px}
+.cm.mine{align-self:flex-end;background:#3a3350}
+.cm.mine b{color:#9cc3ff}
+.chatbadge{position:fixed;right:14px;bottom:18px;z-index:30;background:#6fa8ff;color:#06142b;box-shadow:0 4px 16px #0008;border-radius:999px;padding:10px 16px}
 .art{vertical-align:middle;flex:none}
 button{display:inline-flex;align-items:center;gap:6px}
 .card .ic{margin:6px 0 2px;line-height:0}
@@ -629,7 +635,7 @@ async function open_(key, env) {
 }
 
 // ================= HOST =================
-const host = { members: [], game: null, conns: new Map(), peers: new Map() }; // peers: pid -> {key, lastSeen}
+const host = { members: [], game: null, conns: new Map(), peers: new Map(), chat: [], chatN: 0 }; // peers: pid -> {key, lastSeen}
 let mq = null, keys = null, hostN = 0;
 
 async function startHost() {
@@ -701,6 +707,7 @@ function hostReceive(conn, msg) {
     host.conns.set(id, conn);
     return hostBroadcast();
   }
+  if (msg.t === 'chat' && host.conns.has(conn._pid)) return hostChat(conn._pid, msg.text);
   if (msg.t === 'move' && host.conns.has(conn._pid) && host.game) {
     const err = host.game.handle(conn._pid, msg.move);
     if (err) conn.send({ t: 'err', msg: err });
@@ -722,13 +729,21 @@ function hostBroadcast(quiet) {
   const online = host.members.filter(m => m.online).map(m => m.id); const n = ++hostN;
   for (const [id, conn] of host.conns) {
     const v = host.game ? host.game.view(id) : lobbyView();
-    v.online = online; v.n = n;
+    v.online = online; v.n = n; v.chat = host.chat;
     conn.send({ t: 'state', view: v });
   }
   if (quiet) return;
   const v = host.game ? host.game.view(myToken) : lobbyView();
-  v.online = online;
+  v.online = online; v.chat = host.chat;
   lastView = v; render();
+}
+
+function hostChat(pid, text) {
+  text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200); if (!text) return;
+  const m = host.members.find(x => x.id === pid); if (!m) return;
+  host.chat.push({ id: ++host.chatN, who: m.name, pid, text, at: Date.now() });
+  if (host.chat.length > 80) host.chat.shift();
+  hostBroadcast();
 }
 
 function hostStart() {
@@ -787,6 +802,33 @@ async function clientOnMqtt(topic, msg) {
     if (inner.t === 'err') { if (!lastView) { netStatus = inner.msg; render(); } else alert(inner.msg); }
   }
 }
+function sendChat(text) {
+  text = String(text || '').trim(); if (!text) return;
+  if (mode === 'host') return hostChat(myToken, text);
+  clientSend({ t: 'chat', text }).then(ok => { if (!ok) alert('Not connected right now. Try again in a moment.'); });
+}
+let seenChat = 0, chatObs = null;
+function chatHTML(v) {
+  const list = v.chat || [];
+  return `<div class="panel" id="chatpanel"><b>💬 Chat</b>
+    <div class="chatlog" id="chatlog">${list.length ? list.map(c => `<div class="cm ${c.pid === myToken ? 'mine' : ''}"><b>${esc(c.who)}</b> ${esc(c.text)}</div>`).join('') : '<div class="mute small">No messages yet. Say hi 👋</div>'}</div>
+    <form id="chatform" class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="chatin" maxlength="200" autocomplete="off" placeholder="Type a message…" style="flex:1"><button class="primary" type="submit">Send</button></form></div>`;
+}
+function chatBadge(v) {
+  const unread = (v.chat || []).filter(c => c.id > seenChat && c.pid !== myToken).length;
+  return unread ? `<button id="chatbadge" class="chatbadge">💬 ${unread} new</button>` : '';
+}
+function markChatSeen() { const l = lastView && lastView.chat; if (l && l.length) seenChat = Math.max(seenChat, l[l.length - 1].id); const b = document.getElementById('chatbadge'); if (b) b.remove(); }
+function bindChat() {
+  const f = document.getElementById('chatform'); if (!f) return;
+  f.onsubmit = e => { e.preventDefault(); const i = document.getElementById('chatin'); sendChat(i.value); i.value = ''; i.focus(); markChatSeen(); };
+  const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight;
+  const b = document.getElementById('chatbadge'); if (b) b.onclick = () => { document.getElementById('chatpanel').scrollIntoView({ behavior: 'smooth', block: 'center' }); markChatSeen(); };
+  if (chatObs) chatObs.disconnect();
+  chatObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) markChatSeen(); }, { threshold: 0.6 });
+  chatObs.observe(document.getElementById('chatpanel'));
+}
+
 function sendMove(move) {
   if (mode === 'host') return hostMove(move);
   clientSend({ t: 'move', move }).then(ok => { if (!ok) alert('Not connected right now. Try again in a moment.'); });
@@ -808,6 +850,14 @@ function bindShare() {
 }
 
 function render() {
+  const ci = document.getElementById('chatin');
+  const keep = ci ? { val: ci.value, focus: document.activeElement === ci, sel: ci.selectionStart } : null;
+  renderInner();
+  const ni = document.getElementById('chatin');
+  if (keep && ni) { ni.value = keep.val; if (keep.focus) { ni.focus(); try { ni.setSelectionRange(keep.sel, keep.sel); } catch (e) {} } }
+  bindChat();
+}
+function renderInner() {
   if (!mode) return renderHome();
   let h = netStatus ? `<div class="banner">${esc(netStatus)}</div>` : '';
   const v = lastView;
@@ -817,7 +867,7 @@ function render() {
     h += (mode === 'host' ? shareBox() : '') + seatsHTML(v.members.map((m, i) => ({ id: 'L' + i, name: m.name, tag: m.isHost ? '👑 host' : 'ready' })), 'L' + meIdx,
       `<b>Lobby</b><div>${v.members.length} / 8 seated</div>`) + `<div class="panel">
       <p class="mute small">${mode === 'host' ? 'Send the invite link to your friends. Start when everyone is in (2 to 8 players).' : 'Waiting for the host to start…'}</p>
-      ${mode === 'host' ? `<button class="primary" id="start" ${v.members.length < 2 ? 'disabled' : ''}>Start game</button>` : ''}</div>`;
+      ${mode === 'host' ? `<button class="primary" id="start" ${v.members.length < 2 ? 'disabled' : ''}>Start game</button>` : ''}</div>` + chatHTML(v) + chatBadge(v);
     $app.innerHTML = h; bindShare();
     const b = document.getElementById('start'); if (b) b.onclick = hostStart;
     return;
@@ -915,6 +965,7 @@ function renderGame(v) {
   h += `<div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:8px">
      <b>Your cards</b><span class="coins" style="font-size:20px">🪙 ${me.coins}</span></div>
      <div class="mycards">${me.cards.map((c, i) => cardHTML(c, [o.lose && o.loseFrom === v.me && !c.dead ? 'pick' : '', v.phase === 'lose' && v.loser === v.me && !c.dead ? 'blink' : ''].join(' '), `data-lose="${i}"`)).join('')}</div></div>`;
+  h += chatHTML(v) + chatBadge(v);
   h += `<div class="panel"><b>Table talk</b><div class="log" id="log">${v.log.map(l => `<div>${esc(l)}</div>`).join('')}</div></div>`;
   if (mode === 'host') h += `<details class="panel"><summary>Invite link (room ${esc(roomCode)})</summary>${shareBox()}</details>`;
   if (mode === 'host' && v.phase !== 'over') h += `<div class="small mute">Host tools: if someone disconnects and the game is stuck, <button id="nudge">Skip the stuck player</button></div>`;

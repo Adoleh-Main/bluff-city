@@ -5,14 +5,16 @@ const ROLES = {
   bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks an Eliminate on you. Blocks Medium Wage.' },
   smuggler:  { name: 'Sori',      icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
   fixer:     { name: 'Exchange',   icon: '🧬', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks Give Me That Shit on you.' },
+  dictator:  { name: 'The Dictator', icon: '🎖️', color: '#7f1d1d', power: 'Execute: pay $5, a player loses a card. Cannot be blocked.', block: 'Blocks Interest.', copies: 1 },
 };
 const ACTIONS = {
   wage:      { name: '1 Coin',      desc: 'Take 1 coin. Safe.', cost: 0 },
   handout:   { name: 'Medium Wage', desc: 'Take 2 coins. Anyone can block with Tycoon or Bodyguard.', cost: 0, blockers: ['tycoon', 'bodyguard'], anyoneBlocks: true },
-  racket:    { name: 'Interest',  desc: 'Claim Tycoon: take 3 coins.', cost: 0, claim: 'tycoon' },
+  racket:    { name: 'Interest',  desc: 'Claim Tycoon: take 3 coins.', cost: 0, claim: 'tycoon', blockers: ['dictator'], anyoneBlocks: true },
   shakedown: { name: 'Give Me That Shit', desc: 'Claim Sori: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
   hit:       { name: 'Eliminate', desc: 'Claim Hitman: pay $3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
   swap:      { name: 'Swap',      desc: 'Claim Exchange: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
+  execute:   { name: 'Execute',   desc: 'Claim The Dictator: pay $5, a player loses a card. Cannot be blocked.', cost: 5, claim: 'dictator', target: true },
   takedown:  { name: 'DIE',  desc: 'Pay $7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
 };
 const ROLE_KEYS = Object.keys(ROLES);
@@ -23,7 +25,7 @@ class Game {
     this.rand = rand;
     const copies = players.length > 6 ? 4 : 3;
     this.deck = [];
-    for (const r of ROLE_KEYS) for (let i = 0; i < copies; i++) this.deck.push(r);
+    for (const r of ROLE_KEYS) for (let i = 0; i < (ROLES[r].copies || copies); i++) this.deck.push(r);
     this.shuffle();
     this.players = players.map(p => ({ id: p.id, name: p.name, coins: 2, cards: [
       { role: this.deck.pop(), dead: false }, { role: this.deck.pop(), dead: false }] }));
@@ -153,6 +155,7 @@ class Game {
       racket: `${p.name} is taking ${A.name} (+3 coins)…`,
       shakedown: `${p.name} is trying to steal from ${tn}…`,
       hit: `${p.name} paid $3 to eliminate ${tn}…`,
+      execute: `${p.name} paid $5 to execute ${tn}!`,
       swap: `${p.name} wants to swap cards…`,
       takedown: `${p.name} paid $7: ${A.name}, ${tn}!`,
     }[action];
@@ -166,7 +169,7 @@ class Game {
     const A = ACTIONS[this.pending.action];
     let ids;
     if (kind === 'action') ids = this.players.filter(q => q.id !== this.pending.actor && this.alive(q)).map(q => q.id);
-    else if (kind === 'blockOnly') { const t = this.P(this.pending.target); ids = (A.blockers && this.alive(t)) ? [t.id] : []; }
+    else if (kind === 'blockOnly') { const t = this.P(this.pending.target); ids = !A.blockers ? [] : A.anyoneBlocks ? this.players.filter(q => q.id !== this.pending.actor && this.alive(q)).map(q => q.id) : (this.alive(t) ? [t.id] : []); }
     else ids = this.players.filter(q => q.id !== this.pending.block.by && this.alive(q)).map(q => q.id);
     this.phase = 'respond';
     this.resp = { kind, waiting: ids, deadline: Date.now() + RESPOND_SECONDS * 1000 };
@@ -196,7 +199,7 @@ class Game {
       this.say(`${challenger.name} doesn't believe ${this.P(this.pending.actor).name} and challenges!`);
       this.resolveChallenge(this.pending.actor, A.claim, pid, truthful => {
         if (!truthful) { this.say(`${A.name} is cancelled.`); return this.endTurn(); }
-        if (A.blockers && !A.anyoneBlocks) this.openRespond('blockOnly'); else this.resolveAction();
+        if (A.blockers) this.openRespond('blockOnly'); else this.resolveAction();
       });
     } else {
       const b = this.pending.block;
@@ -270,9 +273,10 @@ class Game {
         const n = Math.min(2, t.coins); t.coins -= n; p.coins += n; this.fx('steal', { p: p.id, t: t.id, n });
         this.say(`${p.name} stole ${n} coin${n === 1 ? '' : 's'} from ${t.name}.`); return this.endTurn();
       }
+      case 'execute':
       case 'hit':
         if (!this.alive(t)) return this.endTurn();
-        this.fx('slash', { p: p.id, t: t.id });
+        this.fx('slash', { p: p.id, t: t.id, big: pd.action === 'execute' });
         return this.loseInfluence(t.id, () => this.endTurn(), p.id);
       case 'swap': {
         const live = this.aliveCards(p);

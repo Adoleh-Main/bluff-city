@@ -21,7 +21,7 @@ for(let g=0;g<3000;g++){
     const err=G.handle(pid,m); if(err) throw new Error(err+' '+JSON.stringify(m));
     // invariants
     const total=G.deck.length+G.players.reduce((s,p)=>s+p.cards.length,0)+(G.phase==='exchange'?2:0);
-    const exp=(n>6?4:3)*5; if(total!==exp) throw new Error('card count '+total);
+    const exp=(n>6?4:3)*5+1; if(total!==exp) throw new Error('card count '+total);
     G.players.forEach(p=>{if(p.coins<0) throw new Error('neg coins')});
     // bad moves rejected
     if(G.handle('nobody',{a:'pass'})===null) throw new Error('accepted bad');

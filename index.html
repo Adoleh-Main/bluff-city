@@ -169,14 +169,16 @@ const ROLES = {
   bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks an Eliminate on you. Blocks Medium Wage.' },
   smuggler:  { name: 'Sori',      icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
   fixer:     { name: 'Exchange',   icon: '🧬', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks Give Me That Shit on you.' },
+  dictator:  { name: 'The Dictator', icon: '🎖️', color: '#7f1d1d', power: 'Execute: pay $5, a player loses a card. Cannot be blocked.', block: 'Blocks Interest.', copies: 1 },
 };
 const ACTIONS = {
   wage:      { name: '1 Coin',      desc: 'Take 1 coin. Safe.', cost: 0 },
   handout:   { name: 'Medium Wage', desc: 'Take 2 coins. Anyone can block with Jew or Bodyguard.', cost: 0, blockers: ['tycoon', 'bodyguard'], anyoneBlocks: true },
-  racket:    { name: 'Interest',  desc: 'Claim Jew: take 3 coins.', cost: 0, claim: 'tycoon' },
+  racket:    { name: 'Interest',  desc: 'Claim Jew: take 3 coins.', cost: 0, claim: 'tycoon', blockers: ['dictator'], anyoneBlocks: true },
   shakedown: { name: 'Give Me That Shit', desc: 'Claim Sori: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
   hit:       { name: 'Eliminate', desc: 'Claim Hitman: pay $3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
   swap:      { name: 'Swap',      desc: 'Claim Exchange: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
+  execute:   { name: 'Execute',   desc: 'Claim The Dictator: pay $5, a player loses a card. Cannot be blocked.', cost: 5, claim: 'dictator', target: true },
   takedown:  { name: 'DIE',  desc: 'Pay $7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
 };
 const ROLE_KEYS = Object.keys(ROLES);
@@ -187,7 +189,7 @@ class Game {
     this.rand = rand;
     const copies = players.length > 6 ? 4 : 3;
     this.deck = [];
-    for (const r of ROLE_KEYS) for (let i = 0; i < copies; i++) this.deck.push(r);
+    for (const r of ROLE_KEYS) for (let i = 0; i < (ROLES[r].copies || copies); i++) this.deck.push(r);
     this.shuffle();
     this.players = players.map(p => ({ id: p.id, name: p.name, coins: 2, cards: [
       { role: this.deck.pop(), dead: false }, { role: this.deck.pop(), dead: false }] }));
@@ -317,6 +319,7 @@ class Game {
       racket: `${p.name} is taking ${A.name} (+3 coins)…`,
       shakedown: `${p.name} is trying to steal from ${tn}…`,
       hit: `${p.name} paid $3 to eliminate ${tn}…`,
+      execute: `${p.name} paid $5 to execute ${tn}!`,
       swap: `${p.name} wants to swap cards…`,
       takedown: `${p.name} paid $7: ${A.name}, ${tn}!`,
     }[action];
@@ -330,7 +333,7 @@ class Game {
     const A = ACTIONS[this.pending.action];
     let ids;
     if (kind === 'action') ids = this.players.filter(q => q.id !== this.pending.actor && this.alive(q)).map(q => q.id);
-    else if (kind === 'blockOnly') { const t = this.P(this.pending.target); ids = (A.blockers && this.alive(t)) ? [t.id] : []; }
+    else if (kind === 'blockOnly') { const t = this.P(this.pending.target); ids = !A.blockers ? [] : A.anyoneBlocks ? this.players.filter(q => q.id !== this.pending.actor && this.alive(q)).map(q => q.id) : (this.alive(t) ? [t.id] : []); }
     else ids = this.players.filter(q => q.id !== this.pending.block.by && this.alive(q)).map(q => q.id);
     this.phase = 'respond';
     this.resp = { kind, waiting: ids, deadline: Date.now() + RESPOND_SECONDS * 1000 };
@@ -360,7 +363,7 @@ class Game {
       this.say(`${challenger.name} doesn't believe ${this.P(this.pending.actor).name} and challenges!`);
       this.resolveChallenge(this.pending.actor, A.claim, pid, truthful => {
         if (!truthful) { this.say(`${A.name} is cancelled.`); return this.endTurn(); }
-        if (A.blockers && !A.anyoneBlocks) this.openRespond('blockOnly'); else this.resolveAction();
+        if (A.blockers) this.openRespond('blockOnly'); else this.resolveAction();
       });
     } else {
       const b = this.pending.block;
@@ -434,9 +437,10 @@ class Game {
         const n = Math.min(2, t.coins); t.coins -= n; p.coins += n; this.fx('steal', { p: p.id, t: t.id, n });
         this.say(`${p.name} stole ${n} coin${n === 1 ? '' : 's'} from ${t.name}.`); return this.endTurn();
       }
+      case 'execute':
       case 'hit':
         if (!this.alive(t)) return this.endTurn();
-        this.fx('slash', { p: p.id, t: t.id });
+        this.fx('slash', { p: p.id, t: t.id, big: pd.action === 'execute' });
         return this.loseInfluence(t.id, () => this.endTurn(), p.id);
       case 'swap': {
         const live = this.aliveCards(p);
@@ -486,6 +490,7 @@ const PICS = {
   hitman: '',      // Hitman card + Eliminate
   bodyguard: '',   // Bodyguard card
   fixer: '',       // Exchange card + Swap
+  dictator: '',    // The Dictator card + Execute
   takedown: '',    // DIE
 };
 // ===== Character pictures (inline SVG, original cartoon art) =====
@@ -612,6 +617,22 @@ const ART = {
       ${brows(36)}${eye(43, 42)}${eye(57, 42)}
       <circle cx="43" cy="42" r="5.4" fill="#ffffff22" stroke="${INK}" stroke-width="1.4"/><circle cx="57" cy="42" r="5.4" fill="#ffffff22" stroke="${INK}" stroke-width="1.4"/><path d="M48.4 42 h3.2" stroke="${INK}" stroke-width="1.4"/>
       ${nose}<path d="M44 53.5 Q50 57.5 56 53.5" stroke="${INK}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`) + frame,
+  // The Dictator: olive uniform, peaked cap with a star, aviator shades, gold epaulettes and medals, red banner with rays
+  dictator: scene(`<rect width="100" height="100" fill="#5c0f12"/>
+      <g fill="#7f1d1d"><path d="M50 40 L0 0 H20Z"/><path d="M50 40 L40 0 H60Z"/><path d="M50 40 L80 0 H100Z"/><path d="M50 40 L100 30 V50Z"/><path d="M50 40 L0 30 V50Z"/></g>
+      ${shoulders('#4b5320', '#0008')}<path d="M38 66 L50 80 L62 66 L56 64 L50 70 L44 64Z" fill="#3a4018"/>
+      <rect x="12" y="72" width="18" height="6" rx="3" fill="url(#gold)"/><rect x="70" y="72" width="18" height="6" rx="3" fill="url(#gold)"/>
+      <path d="M13 78 v5 M17 78 v5 M21 78 v5 M25 78 v5 M29 78 v5 M71 78 v5 M75 78 v5 M79 78 v5 M83 78 v5 M87 78 v5" stroke="#d4a72c" stroke-width="1.2"/>
+      <g><rect x="62" y="82" width="4" height="6" fill="#c0392b"/><circle cx="64" cy="91" r="3" fill="url(#gold)"/><rect x="68" y="82" width="4" height="6" fill="#2980b9"/><circle cx="70" cy="91" r="3" fill="url(#gold)"/><rect x="74" y="82" width="4" height="6" fill="#27ae60"/><circle cx="76" cy="91" r="3" fill="url(#gold)"/></g>
+      <circle cx="50" cy="84" r="1.4" fill="#d4a72c"/><circle cx="50" cy="92" r="1.4" fill="#d4a72c"/>
+      ${neck}${ears}${skull}
+      <path d="M26 30 Q50 6 74 30 Q50 25 26 30Z" fill="#4b5320"/><path d="M28 29 Q50 23 72 29 L70 33 Q50 28 30 33Z" fill="#2f3414"/>
+      <path d="M30 33 Q50 40 70 33 Q60 37 50 37 Q40 37 30 33Z" fill="#111"/>
+      <path d="M50 12 L52 17 L57 17 L53 20 L54.5 25 L50 22 L45.5 25 L47 20 L43 17 L48 17Z" fill="url(#gold)"/>
+      <path d="M35 39 Q42 37 48.5 39.5 Q47 47 41 47 Q35 46 35 39Z" fill="#1a1a1a"/><path d="M65 39 Q58 37 51.5 39.5 Q53 47 59 47 Q65 46 65 39Z" fill="#1a1a1a"/>
+      <path d="M37 40.5 L42 40" stroke="#fff" stroke-opacity=".45" stroke-width="1.1"/><path d="M53.5 40.5 L58.5 40" stroke="#fff" stroke-opacity=".45" stroke-width="1.1"/>
+      ${nose}<path d="M43.5 55 Q50 52 56.5 55" stroke="${INK}" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <path d="M38 58 Q50 64 62 58" stroke="#a86f48" stroke-width="1" fill="none" opacity=".6"/>`) + frame,
   // DIE: skull in smoke
   takedown: scene(`<rect width="100" height="100" fill="#1a0c0c"/>
       <g fill="#ffffff" opacity=".06"><circle cx="20" cy="80" r="20"/><circle cx="80" cy="85" r="22"/><circle cx="50" cy="95" r="18"/></g>
@@ -622,9 +643,9 @@ const ART = {
       <path d="M50 52 L46 60 H54Z" fill="${INK}"/><path d="M41 68 V77 M46 69 V78 M50 69 V78 M54 69 V78 M59 68 V77" stroke="${INK}" stroke-width="1.8"/>
       <path d="M58 22 L64 30 L60 33" stroke="#b9b0a3" stroke-width="1.2" fill="none"/>`) + frame,
 };
-ART.racket = ART.tycoon; ART.shakedown = ART.smuggler; ART.hit = ART.hitman; ART.swap = ART.fixer;
+ART.racket = ART.tycoon; ART.shakedown = ART.smuggler; ART.hit = ART.hitman; ART.swap = ART.fixer; ART.execute = ART.dictator;
 
-const PIC_ALIAS = { racket: 'tycoon', shakedown: 'smuggler', hit: 'hitman', swap: 'fixer' };
+const PIC_ALIAS = { racket: 'tycoon', shakedown: 'smuggler', hit: 'hitman', swap: 'fixer', execute: 'dictator' };
 function art(key, size = 24) {
   const pic = PICS[PIC_ALIAS[key] || key];
   if (pic) return `<img class="art" src="${esc(pic)}" width="${size}" height="${size}" alt="" style="object-fit:cover;border-radius:${Math.round(size / 5)}px">`;
@@ -654,7 +675,7 @@ if you really have it, you show it, swap it for a new card, and the challenger l
 With 10+ coins you must play DIE.</p>
 <table class="ref">${Object.entries(ACTIONS).map(([k,A]) => `<tr><td>${art(k, 30)} <b>${A.name}</b></td><td>${esc(A.desc)}</td></tr>`).join('')}</table>
 <p></p><table class="ref">${Object.entries(ROLES).map(([k, R]) => `<tr><td>${art(k, 30)} <b>${R.name}</b></td><td>${esc([R.power, R.block].filter(Boolean).join(' '))}</td></tr>`).join('')}</table>
-<p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players).</p>`;
+<p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players). The Dictator is the exception: only 1 in the whole deck.</p>`;
 
 // ---------- home / join ----------
 function renderHome(err) {

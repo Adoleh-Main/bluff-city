@@ -168,7 +168,7 @@ button{display:inline-flex;align-items:center;gap:6px}
 </div>
 <script>// ===== Bluff City game engine (host-authoritative, pure JS) =====
 const ROLES = {
-  tycoon:    { name: 'Monopoly',    icon: '💼', color: '#8e44ad', power: 'Interest: take 3 coins.', block: 'Blocks Medium Wage.' },
+  tycoon:    { name: 'The Monopolist',    icon: '💼', color: '#8e44ad', power: 'Interest: take 3 coins.', block: 'Blocks Medium Wage.' },
   hitman:    { name: 'Hitman',    icon: '🗡️', color: '#c0392b', power: 'Eliminate: pay $3, target loses a card.', block: '' },
   bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks an Eliminate or Execute on you. Blocks Medium Wage.' },
   smuggler:  { name: 'Sori',      icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
@@ -178,8 +178,8 @@ const ROLES = {
 };
 const ACTIONS = {
   wage:      { name: '1 Coin',      desc: 'Take 1 coin. Safe.', cost: 0 },
-  handout:   { name: 'Medium Wage', desc: 'Take 2 coins. Anyone can block with Monopoly or Bodyguard.', cost: 0, blockers: ['tycoon', 'bodyguard'], anyoneBlocks: true },
-  racket:    { name: 'Interest',  desc: 'Claim Monopoly: take 3 coins.', cost: 0, claim: 'tycoon', blockers: ['dictator'], anyoneBlocks: true },
+  handout:   { name: 'Medium Wage', desc: 'Take 2 coins. Anyone can block with The Monopolist or Bodyguard.', cost: 0, blockers: ['tycoon', 'bodyguard'], anyoneBlocks: true },
+  racket:    { name: 'Interest',  desc: 'Claim The Monopolist: take 3 coins.', cost: 0, claim: 'tycoon', blockers: ['dictator'], anyoneBlocks: true },
   shakedown: { name: 'Give Me That Shit', desc: 'Claim Sori: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
   hit:       { name: 'Eliminate', desc: 'Claim Hitman: pay $3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
   swap:      { name: 'Swap',      desc: 'Claim Exchange: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },

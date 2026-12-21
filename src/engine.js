@@ -286,7 +286,7 @@ class Game {
       case 'execute':
       case 'hit':
         if (!this.alive(t)) return this.endTurn();
-        this.fx('slash', { p: p.id, t: t.id, big: pd.action === 'execute' });
+        this.fx('slash', { p: p.id, t: t.id, big: pd.action === 'execute', a: pd.action });
         return this.loseInfluence(t.id, () => this.endTurn(), p.id);
       case 'swap': {
         const live = this.aliveCards(p);

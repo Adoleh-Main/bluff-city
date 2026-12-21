@@ -51,12 +51,17 @@ button:disabled{opacity:.35;cursor:not-allowed}
 .banner{padding:8px 12px;border-radius:10px;background:#3a2020;color:#ffd5d0;margin:8px 0}
 .win{font-size:24px;text-align:center;font-family:Georgia,serif;color:var(--gold)}
 details summary{cursor:pointer;font-weight:700}
-.chatlog{max-height:200px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.chatlog{flex:1;overflow:auto;margin:8px 0;display:flex;flex-direction:column;gap:4px}
 .cm{background:#2a2635;border-radius:10px;padding:6px 10px;align-self:flex-start;max-width:85%;word-wrap:break-word}
 .cm b{color:var(--gold);margin-right:4px}
 .cm.mine{align-self:flex-end;background:#3a3350}
 .cm.mine b{color:#9cc3ff}
-.chatbadge{position:fixed;right:14px;bottom:18px;z-index:30;background:#6fa8ff;color:#06142b;box-shadow:0 4px 16px #0008;border-radius:999px;padding:10px 16px}
+.drawer{position:fixed;top:24vh;right:0;z-index:40;width:min(86vw,340px);height:min(62vh,480px);transform:translateX(100%);transition:transform .25s ease}
+.drawer.open{transform:none}
+.drawerbody{height:100%;background:var(--panel);border:1px solid var(--line);border-right:0;border-radius:14px 0 0 14px;padding:12px;display:flex;flex-direction:column;box-shadow:-8px 0 24px #0009}
+.drawertab{position:absolute;left:-50px;top:14px;width:50px;height:50px;margin:0;border-radius:14px 0 0 14px;background:#6fa8ff;color:#06142b;font-size:22px;justify-content:center;box-shadow:-4px 4px 14px #0008}
+.drawertab .dot{position:absolute;top:-6px;left:-6px;background:var(--red);color:#fff;border-radius:999px;font-size:12px;min-width:20px;height:20px;padding:0 5px;display:flex;align-items:center;justify-content:center}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
 .art{vertical-align:middle;flex:none}
 button{display:inline-flex;align-items:center;gap:6px}
 .card .ic{margin:6px 0 2px;line-height:0}
@@ -510,26 +515,37 @@ function sendChat(text) {
   if (mode === 'host') return hostChat(myToken, text);
   clientSend({ t: 'chat', text }).then(ok => { if (!ok) alert('Not connected right now. Try again in a moment.'); });
 }
-let seenChat = 0, chatObs = null;
+let seenChat = 0, chatOpen = false;
+function unreadCount(v) { return (v.chat || []).filter(c => c.id > seenChat && c.pid !== myToken).length; }
 function chatHTML(v) {
-  const list = v.chat || [];
-  return `<div class="panel" id="chatpanel"><b>💬 Chat</b>
-    <div class="chatlog" id="chatlog">${list.length ? list.map(c => `<div class="cm ${c.pid === myToken ? 'mine' : ''}"><b>${esc(c.who)}</b> ${esc(c.text)}</div>`).join('') : '<div class="mute small">No messages yet. Say hi 👋</div>'}</div>
-    <form id="chatform" class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="chatin" maxlength="200" autocomplete="off" placeholder="Type a message…" style="flex:1"><button class="primary" type="submit">Send</button></form></div>`;
+  const list = v.chat || []; const un = chatOpen ? 0 : unreadCount(v);
+  return `<div id="chatdrawer" class="drawer ${chatOpen ? 'open' : ''}">
+    <button id="chattab" class="drawertab" aria-label="Chat">💬${un ? `<span class="dot">${un}</span>` : ''}</button>
+    <div class="drawerbody">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>💬 Chat</b><button id="chatclose" class="small" style="padding:6px 10px">✕</button></div>
+      <div class="chatlog" id="chatlog">${list.length ? list.map(c => `<div class="cm ${c.pid === myToken ? 'mine' : ''}"><b>${esc(c.who)}</b> ${esc(c.text)}</div>`).join('') : '<div class="mute small">No messages yet. Say hi 👋</div>'}</div>
+      <form id="chatform" class="row" style="flex-wrap:nowrap"><input id="chatin" maxlength="200" autocomplete="off" placeholder="Type a message…" style="flex:1"><button class="primary" type="submit">Send</button></form>
+    </div></div>`;
 }
-function chatBadge(v) {
-  const unread = (v.chat || []).filter(c => c.id > seenChat && c.pid !== myToken).length;
-  return unread ? `<button id="chatbadge" class="chatbadge">💬 ${unread} new</button>` : '';
+function chatBadge() { return ''; }
+function markChatSeen() { const l = lastView && lastView.chat; if (l && l.length) seenChat = Math.max(seenChat, l[l.length - 1].id); const d = document.querySelector('#chattab .dot'); if (d) d.remove(); }
+function setChat(open) {
+  chatOpen = open; const d = document.getElementById('chatdrawer'); if (!d) return;
+  d.classList.toggle('open', open);
+  if (open) { markChatSeen(); const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight; setTimeout(() => { const i = document.getElementById('chatin'); if (i) i.focus(); }, 250); }
+  else { const i = document.getElementById('chatin'); if (i) i.blur(); }
 }
-function markChatSeen() { const l = lastView && lastView.chat; if (l && l.length) seenChat = Math.max(seenChat, l[l.length - 1].id); const b = document.getElementById('chatbadge'); if (b) b.remove(); }
 function bindChat() {
   const f = document.getElementById('chatform'); if (!f) return;
   f.onsubmit = e => { e.preventDefault(); const i = document.getElementById('chatin'); const t = i.value; i.value = ''; sendChat(t); const j = document.getElementById('chatin'); if (j) { j.value = ''; j.focus(); } markChatSeen(); };
   const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight;
-  const b = document.getElementById('chatbadge'); if (b) b.onclick = () => { document.getElementById('chatpanel').scrollIntoView({ behavior: 'smooth', block: 'center' }); markChatSeen(); };
-  if (chatObs) chatObs.disconnect();
-  chatObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) markChatSeen(); }, { threshold: 0.6 });
-  chatObs.observe(document.getElementById('chatpanel'));
+  if (chatOpen) markChatSeen();
+  document.getElementById('chattab').onclick = () => setChat(!chatOpen);
+  document.getElementById('chatclose').onclick = () => setChat(false);
+  // swipe right on the open drawer to push it back in
+  const d = document.getElementById('chatdrawer'); let x0 = null;
+  d.ontouchstart = e => { x0 = e.touches[0].clientX; };
+  d.ontouchend = e => { if (x0 != null && chatOpen && e.changedTouches[0].clientX - x0 > 60) setChat(false); x0 = null; };
 }
 
 function sendMove(move) {
@@ -570,7 +586,7 @@ function renderInner() {
     h += (mode === 'host' ? shareBox() : '') + seatsHTML(v.members.map((m, i) => ({ id: 'L' + i, name: m.name, tag: m.isHost ? '👑 host' : 'ready' })), 'L' + meIdx,
       `<b>Lobby</b><div>${v.members.length} / 8 seated</div>`) + `<div class="panel">
       <p class="mute small">${mode === 'host' ? 'Send the invite link to your friends. Start when everyone is in (2 to 8 players).' : 'Waiting for the host to start…'}</p>
-      ${mode === 'host' ? `<button class="primary" id="start" ${v.members.length < 2 ? 'disabled' : ''}>Start game</button>` : ''}</div>` + chatHTML(v) + chatBadge(v);
+      ${mode === 'host' ? `<button class="primary" id="start" ${v.members.length < 2 ? 'disabled' : ''}>Start game</button>` : ''}</div>` + chatHTML(v);
     $app.innerHTML = h; bindShare();
     const b = document.getElementById('start'); if (b) b.onclick = hostStart;
     return;
@@ -668,7 +684,7 @@ function renderGame(v) {
   h += `<div class="panel"><div class="row" style="justify-content:space-between;margin-bottom:8px">
      <b>Your cards</b><span class="coins" style="font-size:20px">🪙 ${me.coins}</span></div>
      <div class="mycards">${me.cards.map((c, i) => cardHTML(c, [o.lose && o.loseFrom === v.me && !c.dead ? 'pick' : '', v.phase === 'lose' && v.loser === v.me && !c.dead ? 'blink' : ''].join(' '), `data-lose="${i}"`)).join('')}</div></div>`;
-  h += chatHTML(v) + chatBadge(v);
+  h += chatHTML(v);
   h += `<div class="panel"><b>Table talk</b><div class="log" id="log">${v.log.map(l => `<div>${esc(l)}</div>`).join('')}</div></div>`;
   if (mode === 'host') h += `<details class="panel"><summary>Invite link (room ${esc(roomCode)})</summary>${shareBox()}</details>`;
   if (mode === 'host' && v.phase !== 'over') h += `<div class="small mute">Host tools: if someone disconnects and the game is stuck, <button id="nudge">Skip the stuck player</button></div>`;

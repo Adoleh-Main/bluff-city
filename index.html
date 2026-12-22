@@ -625,9 +625,9 @@ const CARD_PICS = {
   smuggler: 'pics/cards/dishonored.jpg?v=2',
   hitman: 'pics/cards/hitman.jpg?v=2',
   bodyguard: 'pics/cards/bodyguard.jpg?v=2',
-  fixer: 'pics/cards/exchange.jpg?v=2',
-  dictator: 'pics/cards/dictator.jpg?v=2',
-  doctor: 'pics/cards/doctor.jpg?v=2',
+  fixer: 'pics/cards/exchange.jpg?v=3',
+  dictator: 'pics/cards/dictator.jpg?v=3',
+  doctor: 'pics/cards/doctor.jpg?v=3',
 };
 // ===== Character pictures (inline SVG, original cartoon art) =====
 const INK = '#1c1a22';
@@ -831,7 +831,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-22e';
+const BUILD = '2026-12-22f';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }

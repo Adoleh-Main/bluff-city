@@ -212,7 +212,7 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
 /* Hover a full-art card (mouse) to see it big in the middle of the screen */
 #zoomcard{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .08s;background:#0008}
 #zoomcard.show{opacity:1}
-.card.full,.card.full img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
+.card.full,.card.full img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:pan-y}
 #zoomcard img{height:min(86vh,820px);max-width:92vw;aspect-ratio:429/600;object-fit:contain;border-radius:22px;box-shadow:0 20px 60px #000c,0 0 0 2px #ffffff22;transform:scale(.92);transition:transform .15s}
 #zoomcard.show img{transform:none}
 /* living cards (living-cards.js) */
@@ -234,6 +234,13 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
 @keyframes aimflow{to{stroke-dashoffset:-18}}
 @keyframes duelpulse{from{r:6}to{r:12}}
 @media (prefers-reduced-motion:reduce){#duel circle{animation:none}}
+
+/* Swap choice on phones: take the whole space under the turn banner (covers the hand, which is
+   shown in the choice anyway), size cards so both rows fit, and scroll if they still don't */
+@media (max-width:899px){
+  .handzone .sheet:has(.mycards [data-keep]){position:fixed;top:calc(var(--tbh,72px) + 6px);bottom:max(8px,env(safe-area-inset-bottom));left:8px;right:8px;transform:none;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:45}
+  .sheet .mycards .card.full[data-keep]{width:min(calc((100vw - 70px) / 2),calc((100dvh - var(--tbh,72px) - 150px) / 2 * .715),170px)}
+}
 </style>
 </head>
 <body>
@@ -815,7 +822,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-22c';
+const BUILD = '2026-12-22d';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -1249,6 +1256,7 @@ function render() {
   const ni = document.getElementById('chatin');
   if (keep && ni) { ni.value = keep.val; if (keep.focus) { ni.focus(); try { ni.setSelectionRange(keep.sel, keep.sel); } catch (e) {} } }
   bindChat();
+  { const tb = document.querySelector('.topbar'); if (tb) document.documentElement.style.setProperty('--tbh', Math.round(tb.getBoundingClientRect().bottom) + 'px'); }
   updateDuel(lastView);
   mountLiving();
 }

@@ -468,7 +468,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-22d';
+const BUILD = '2026-12-22e';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -482,7 +482,7 @@ let peer = null;
 let roomCode = '';
 let lastView = null;        // latest view to render
 let netStatus = '';
-let ui = { picking: null, keep: [] };   // local UI state
+let ui = { picking: null, keep: [], drop: null, take: null };   // local UI state
 
 // ---------- rules panel ----------
 document.getElementById('rules').innerHTML = `
@@ -804,7 +804,7 @@ async function clientOnMqtt(topic, msg) {
       if (netStatus) netStatus = '';
       else if (raw === lastRaw) return;      // heartbeat with nothing new
       lastRaw = raw;
-      if (!lastView || inner.view.seq !== lastView.seq || !!inner.view.lobby !== !!lastView.lobby) { ui.picking = null; ui.handOpen = false; if (!(inner.view.options && inner.view.options.keep)) ui.keep = []; }
+      if (!lastView || inner.view.seq !== lastView.seq || !!inner.view.lobby !== !!lastView.lobby) { ui.picking = null; ui.handOpen = false; if (!(inner.view.options && inner.view.options.keep)) { ui.keep = []; ui.drop = null; ui.take = null; } }
       inner.view._dl = inner.view.respLeft != null ? Date.now() + inner.view.respLeft : inner.view.turnLeft != null ? Date.now() + inner.view.turnLeft : null;
       lastView = inner.view; render();
     }
@@ -1021,7 +1021,7 @@ function turnBar(v, me, o) {
     return `<div class="turnbar danger">💀 LOSE A CARD<small>Tap one of your cards</small></div>`;
   const needMe = me.alive && v.waiting.includes(v.me);
   if (needMe) {
-    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move · ⏱ <span class="cd"></span>s'], respond: ['⚡ YOUR CALL', 'Allow, OBJECTION! or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
+    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move · ⏱ <span class="cd"></span>s'], respond: ['⚡ YOUR CALL', 'Allow, OBJECTION! or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Trade your Jester for a new card'] }[v.phase];
     return `<div class="turnbar mine">${t[0]}<small>${t[1]}</small></div>`;
   }
   const who = esc(nameOf(v, v.turn));
@@ -1173,10 +1173,16 @@ function renderPrompt(v, me, o) {
   }
   if (v.phase === 'lose' && v.loser === v.me) return `<h3>💀 You're losing a card</h3><div class="mute"><b>${esc(nameOf(v, v.chooser))}</b> is picking which of your cards goes. Fingers crossed.</div>`;
   if (o.keep) {
-    const k = o.keep;
-    return `<h3>Swap: keep ${k.keepN} card${k.keepN > 1 ? 's' : ''}</h3><div class="mycards">${k.options.map((r, i) =>
-      cardHTML({ role: r }, 'pick ' + (ui.keep.includes(i) ? 'sel' : ''), `data-keep="${i}"`)).join('')}</div>
-      <button class="primary" id="keepgo" ${ui.keep.length === k.keepN ? '' : 'disabled'}>Keep these</button>`;
+    const k = o.keep, own = k.options.slice(0, k.own), fresh = k.options.slice(k.own);
+    if (k.mustDrop >= 0) ui.drop = k.mustDrop;
+    const ready = ui.drop != null && ui.take != null;
+    const ownTitle = k.own === 1 ? 'You give up your card' : k.mustDrop >= 0 ? 'You give up your Jester' : 'Tap the card you give up';
+    return `<h3>🃏 Swap</h3>
+      <div class="refh" style="margin-top:2px">${ownTitle}</div>
+      <div class="mycards">${own.map((r, i) => cardHTML({ role: r }, (k.mustDrop >= 0 ? '' : 'pick ') + (ui.drop === i ? 'dropsel' : ''), `data-keep="${i}" data-own="1"`)).join('')}</div>
+      <div class="refh">Tap the new card you take</div>
+      <div class="mycards">${fresh.map((r, j) => cardHTML({ role: r }, 'pick ' + (ui.take === k.own + j ? 'sel' : ''), `data-keep="${k.own + j}"`)).join('')}</div>
+      <button class="primary" id="keepgo" ${ready ? '' : 'disabled'}>Swap</button>`;
   }
   // waiting
   const who = v.waiting.map(id => nameOf(v, id)).join(', ');
@@ -1205,11 +1211,14 @@ function bindGame(v) {
     if (card.dead) return; if (confirm(`Give up your ${ROLES[card.role].name}?`)) sendMove({ a: 'lose', idx: i });
   });
   q('[data-keep]').forEach(el => el.onclick = () => {
-    const i = +el.dataset.keep; const n = v.options.keep.keepN;
-    if (ui.keep.includes(i)) ui.keep = ui.keep.filter(x => x !== i); else { ui.keep.push(i); if (ui.keep.length > n) ui.keep.shift(); }
+    const i = +el.dataset.keep, k = v.options.keep;
+    if (i < k.own) { if (k.mustDrop < 0) ui.drop = ui.drop === i ? null : i; } else ui.take = ui.take === i ? null : i;
     render();
   });
-  const kg = document.getElementById('keepgo'); if (kg) kg.onclick = () => { const k = ui.keep; ui.keep = []; sendMove({ a: 'keep', keep: k }); };
+  const kg = document.getElementById('keepgo'); if (kg) kg.onclick = () => {
+    const k = v.options.keep; const keep = [...Array(k.own).keys()].filter(i => i !== ui.drop).concat(ui.take);
+    ui.drop = null; ui.take = null; sendMove({ a: 'keep', keep });
+  };
   const nd = document.getElementById('nudge'); if (nd) nd.onclick = () => { if (confirm('Make the player(s) the game is waiting on take a default move?')) { host.game.nudge(); hostBroadcast(); } };
   const ag = document.getElementById('again'); if (ag) ag.onclick = hostNewGame;
   // hand: tap your cards to open / close your moves

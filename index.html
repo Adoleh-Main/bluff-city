@@ -101,6 +101,8 @@ body.ingame #app{flex:1;display:flex;flex-direction:column;min-height:0}
 .sheet .mycards .card .pw{display:none}
 .sheet .mycards .card.full{width:min(calc((100vw - 90px) / 2),140px);padding:0}
 .sheet:has(.mycards .card.full){max-height:78vh}
+.sheet .mycards .card.dropsel{filter:grayscale(.85) brightness(.6);transform:translateY(4px) rotate(-3deg);box-shadow:0 0 0 3px #e05a4f}
+.sheet .mycards .card.dropsel::after{content:'OUT';position:absolute;top:40%;left:0;right:0;text-align:center;font-weight:900;font-size:22px;color:#fff;letter-spacing:.2em;transform:rotate(-14deg);text-shadow:0 2px 6px #000}
 .sheet .mycards .card.sel{transform:translateY(-6px);box-shadow:0 0 0 3px var(--gold),0 8px 20px #000a}
 .sheet .cardback{height:100px}
 .sheet .cardback .ic{font-size:34px}
@@ -256,9 +258,9 @@ const ROLES = {
   hitman:    { name: 'Hitman',    icon: '🗡️', color: '#c0392b', power: 'Eliminate: pay $3, target loses a card.', block: '' },
   bodyguard: { name: 'Bodyguard', icon: '🛡️', color: '#2980b9', power: '', block: 'Blocks an Eliminate or Execute on you. Blocks Medium Wage.' },
   smuggler:  { name: 'The Dishonored',      icon: '🧳', color: '#27ae60', power: 'Give Me That Shit: steal 2 coins.', block: 'Blocks Give Me That Shit on you.' },
-  fixer:     { name: 'Exchange',   icon: '🧬', color: '#d68910', power: 'Swap: draw 2, keep the best.', block: 'Blocks Give Me That Shit on you.' },
-  doctor:    { name: 'The Doctor', icon: '🩺', color: '#16a085', power: 'Revive: with only 1 card left, swap it for 2 new cards.', block: '', copies: 1 },
-  dictator:  { name: 'The Hitler', icon: '🎖️', color: '#7f1d1d', power: 'Execute: pay $5, a player loses a card.', block: 'Blocks Interest.', copies: 1 },
+  fixer:     { name: 'The Jester',   icon: '🃏', color: '#d68910', power: 'Swap: draw 2, trade your Jester for 1 of them.', block: 'Blocks Give Me That Shit on you.' },
+  doctor:    { name: 'The Doctor', icon: '🩺', color: '#16a085', power: 'Revive: with only 1 card left, swap it for 2 new cards.', block: '', copies: 2 },
+  dictator:  { name: 'The Hitler', icon: '🎖️', color: '#7f1d1d', power: 'Execute: pay $5, a player loses a card.', block: 'Blocks Interest.', copies: 2 },
 };
 const ACTIONS = {
   wage:      { name: '1 Coin',      desc: 'Take 1 coin. Safe.', cost: 0 },
@@ -266,9 +268,9 @@ const ACTIONS = {
   racket:    { name: 'Interest',  desc: 'Claim The Monopolist: take 3 coins.', cost: 0, claim: 'tycoon', blockers: ['dictator'], anyoneBlocks: true },
   shakedown: { name: 'Give Me That Shit', desc: 'Claim The Dishonored: steal 2 coins from a player.', cost: 0, claim: 'smuggler', target: true, blockers: ['smuggler', 'fixer'] },
   hit:       { name: 'Eliminate', desc: 'Claim Hitman: pay $3, a player loses a card.', cost: 3, claim: 'hitman', target: true, blockers: ['bodyguard'] },
-  swap:      { name: 'Swap',      desc: 'Claim Exchange: draw 2 cards, keep the best.', cost: 0, claim: 'fixer' },
+  swap:      { name: 'Swap',      desc: 'Claim The Jester: draw 2 cards, give up your Jester and keep 1 of the new ones. Your other card stays.', cost: 0, claim: 'fixer' },
   execute:   { name: 'Execute',   desc: 'Claim The Hitler: pay $5, a player loses a card. Bodyguard can block.', cost: 5, claim: 'dictator', target: true, blockers: ['bodyguard'] },
-  revive:    { name: 'Revive',    desc: 'Claim The Doctor: only with 1 card left. Throw it back and draw 2 new cards.', cost: 0, claim: 'doctor', needsOne: true },
+  revive:    { name: 'Revive',    desc: 'Claim The Doctor: only with 1 card left. Throw it back and draw 2 new cards. Your lost card stays out of the game.', cost: 0, claim: 'doctor', needsOne: true },
   takedown:  { name: 'DIE',  desc: 'Pay $7: a player loses a card. Cannot be stopped.', cost: 7, target: true },
 };
 const ROLE_KEYS = Object.keys(ROLES);
@@ -288,7 +290,7 @@ class Game {
     this.log = [];
     this.phase = 'action';
     this.pending = null; this.resp = null; this.loser = null; this.chooser = null; this.cont = null;
-    this.exchange = null; this.winner = null; this.seq = 0; this.fxList = []; this.fxN = 0;
+    this.out = []; this.exchange = null; this.winner = null; this.seq = 0; this.fxList = []; this.fxN = 0;
     this.say(`Game on! ${this.cur().name} goes first.`);
     this.turnDeadline = Date.now() + TURN_SECONDS * 1000;
   }
@@ -324,7 +326,7 @@ class Game {
   nudge() {
     if (this.phase === 'respond') { for (const id of [...this.resp.waiting]) { if (this.phase !== 'respond') break; this.say(`${this.P(id).name} was skipped.`); this.doPass(id); } }
     else if (this.phase === 'lose') { const p = this.P(this.loser); this.doLose(this.chooser, this.aliveCards(p)[0]); }
-    else if (this.phase === 'exchange') { this.doKeep(this.exchange.pid, [...Array(this.exchange.keepN).keys()]); }
+    else if (this.phase === 'exchange') { const ex = this.exchange, d = ex.mustDrop >= 0 ? ex.mustDrop : 0; this.doKeep(ex.pid, [...[...Array(ex.own).keys()].filter(i => i !== d), ex.own]); }
     else if (this.phase === 'action') {
       const c = this.cur();
       if (c.coins >= 10) { const t = this.players.find(p => p !== c && this.alive(p)); this.doAction(c.id, 'takedown', t.id); }
@@ -382,7 +384,7 @@ class Game {
     } else if (this.phase === 'lose' && this.chooser === pid) {
       o.lose = true; o.loseFrom = this.loser;
     } else if (this.phase === 'exchange' && this.exchange.pid === pid) {
-      o.keep = { options: this.exchange.options.slice(), keepN: this.exchange.keepN };
+      o.keep = { options: this.exchange.options.slice(), keepN: this.exchange.keepN, own: this.exchange.own, mustDrop: this.exchange.mustDrop };
     }
     return o;
   }
@@ -551,7 +553,8 @@ class Game {
       case 'revive': {
         const live = this.aliveCards(p);
         if (live.length !== 1) return this.endTurn();
-        this.deck.push(...p.cards.map(c => c.role)); this.shuffle();   // the last card and the lost card both go back in the deck
+        // the live card goes back in the deck; eliminated cards never come back (they leave the game)
+        p.cards.forEach(c => { if (c.dead) this.out.push(c.role); else this.deck.push(c.role); }); this.shuffle();
         p.cards = [{ role: this.deck.pop(), dead: false }, { role: this.deck.pop(), dead: false }];
         this.fx('heal', { p: p.id });
         this.say(`🩺 ${p.name} threw back their card and is back to 2 cards!`);
@@ -560,7 +563,10 @@ class Game {
       case 'swap': {
         const live = this.aliveCards(p);
         const drawn = [this.deck.pop(), this.deck.pop()];
-        this.exchange = { pid: p.id, options: [...live.map(i => p.cards[i].role), ...drawn], keepN: live.length, slots: live };
+        // give up ONE card (your Jester if you have one; if you bluffed, any one) and take 1 of the 2 new cards
+        const own = live.map(i => p.cards[i].role);
+        const mustDrop = own.length === 1 ? 0 : own.indexOf('fixer');
+        this.exchange = { pid: p.id, options: [...own, ...drawn], keepN: live.length, slots: live, own: own.length, mustDrop };
         this.phase = 'exchange';
         return;
       }
@@ -574,7 +580,10 @@ class Game {
     if (!Array.isArray(keep) || keep.length !== ex.keepN || new Set(keep).size !== keep.length || keep.some(i => !(i >= 0 && i < ex.options.length)))
       throw new Error(`Pick exactly ${ex.keepN} card${ex.keepN > 1 ? 's' : ''}.`);
     const p = this.P(pid);
-    ex.slots.forEach((slot, k) => { p.cards[slot].role = ex.options[keep[k]]; });
+    const dropped = [...Array(ex.own).keys()].filter(i => !keep.includes(i)), taken = keep.filter(i => i >= ex.own);
+    if (dropped.length !== 1 || taken.length !== 1) throw new Error('Give up 1 of your cards and take 1 of the new ones.');
+    if (ex.mustDrop >= 0 && ex.options[dropped[0]] !== 'fixer' && ex.options[dropped[0]] !== ex.options[ex.mustDrop]) throw new Error('You have to give up your Jester.');
+    p.cards[ex.slots[dropped[0]]].role = ex.options[taken[0]];
     ex.options.forEach((r, i) => { if (!keep.includes(i)) this.deck.push(r); });
     this.shuffle();
     this.say(`${p.name} swapped cards with the deck.`); this.fx('swap', { p: p.id });
@@ -822,7 +831,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-22d';
+const BUILD = '2026-12-22e';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -836,7 +845,7 @@ let peer = null;
 let roomCode = '';
 let lastView = null;        // latest view to render
 let netStatus = '';
-let ui = { picking: null, keep: [] };   // local UI state
+let ui = { picking: null, keep: [], drop: null, take: null };   // local UI state
 
 // ---------- rules panel ----------
 document.getElementById('rules').innerHTML = `
@@ -846,7 +855,7 @@ if you really have it, you show it, swap it for a new card, and the player who o
 With 10+ coins you must play DIE.</p>
 <table class="ref">${Object.entries(ACTIONS).map(([k,A]) => `<tr><td>${art(k, 30)} <b>${A.name}</b></td><td>${esc(A.desc)}</td></tr>`).join('')}</table>
 <p></p><table class="ref">${Object.entries(ROLES).map(([k, R]) => `<tr><td>${art(k, 30)} <b>${R.name}</b></td><td>${esc([R.power, R.block].filter(Boolean).join(' '))}</td></tr>`).join('')}</table>
-<p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players). The Dictator and The Doctor are the exceptions: only 1 of each in the whole deck.</p>`;
+<p class="small mute">Each character has 3 copies in the deck (4 each with 7+ players). The Dictator and The Doctor are the exceptions: only 2 of each in the whole deck. Lost cards are out of the game for good.</p>`;
 
 // ---------- home / join ----------
 function renderHome(err) {
@@ -1158,7 +1167,7 @@ async function clientOnMqtt(topic, msg) {
       if (netStatus) netStatus = '';
       else if (raw === lastRaw) return;      // heartbeat with nothing new
       lastRaw = raw;
-      if (!lastView || inner.view.seq !== lastView.seq || !!inner.view.lobby !== !!lastView.lobby) { ui.picking = null; ui.handOpen = false; if (!(inner.view.options && inner.view.options.keep)) ui.keep = []; }
+      if (!lastView || inner.view.seq !== lastView.seq || !!inner.view.lobby !== !!lastView.lobby) { ui.picking = null; ui.handOpen = false; if (!(inner.view.options && inner.view.options.keep)) { ui.keep = []; ui.drop = null; ui.take = null; } }
       inner.view._dl = inner.view.respLeft != null ? Date.now() + inner.view.respLeft : inner.view.turnLeft != null ? Date.now() + inner.view.turnLeft : null;
       lastView = inner.view; render();
     }
@@ -1375,7 +1384,7 @@ function turnBar(v, me, o) {
     return `<div class="turnbar danger">💀 LOSE A CARD<small>Tap one of your cards</small></div>`;
   const needMe = me.alive && v.waiting.includes(v.me);
   if (needMe) {
-    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move · ⏱ <span class="cd"></span>s'], respond: ['⚡ YOUR CALL', 'Allow, OBJECTION! or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Pick the cards to keep'] }[v.phase];
+    const t = { action: ['🔥 YOUR TURN', 'Tap your cards to make a move · ⏱ <span class="cd"></span>s'], respond: ['⚡ YOUR CALL', 'Allow, OBJECTION! or block · ⏱ <span class="cd"></span>s'], lose: ['💀 LOSE A CARD', 'Tap one of your cards'], exchange: ['🔄 SWAP', 'Trade your Jester for a new card'] }[v.phase];
     return `<div class="turnbar mine">${t[0]}<small>${t[1]}</small></div>`;
   }
   const who = esc(nameOf(v, v.turn));
@@ -1527,10 +1536,16 @@ function renderPrompt(v, me, o) {
   }
   if (v.phase === 'lose' && v.loser === v.me) return `<h3>💀 You're losing a card</h3><div class="mute"><b>${esc(nameOf(v, v.chooser))}</b> is picking which of your cards goes. Fingers crossed.</div>`;
   if (o.keep) {
-    const k = o.keep;
-    return `<h3>Swap: keep ${k.keepN} card${k.keepN > 1 ? 's' : ''}</h3><div class="mycards">${k.options.map((r, i) =>
-      cardHTML({ role: r }, 'pick ' + (ui.keep.includes(i) ? 'sel' : ''), `data-keep="${i}"`)).join('')}</div>
-      <button class="primary" id="keepgo" ${ui.keep.length === k.keepN ? '' : 'disabled'}>Keep these</button>`;
+    const k = o.keep, own = k.options.slice(0, k.own), fresh = k.options.slice(k.own);
+    if (k.mustDrop >= 0) ui.drop = k.mustDrop;
+    const ready = ui.drop != null && ui.take != null;
+    const ownTitle = k.own === 1 ? 'You give up your card' : k.mustDrop >= 0 ? 'You give up your Jester' : 'Tap the card you give up';
+    return `<h3>🃏 Swap</h3>
+      <div class="refh" style="margin-top:2px">${ownTitle}</div>
+      <div class="mycards">${own.map((r, i) => cardHTML({ role: r }, (k.mustDrop >= 0 ? '' : 'pick ') + (ui.drop === i ? 'dropsel' : ''), `data-keep="${i}" data-own="1"`)).join('')}</div>
+      <div class="refh">Tap the new card you take</div>
+      <div class="mycards">${fresh.map((r, j) => cardHTML({ role: r }, 'pick ' + (ui.take === k.own + j ? 'sel' : ''), `data-keep="${k.own + j}"`)).join('')}</div>
+      <button class="primary" id="keepgo" ${ready ? '' : 'disabled'}>Swap</button>`;
   }
   // waiting
   const who = v.waiting.map(id => nameOf(v, id)).join(', ');
@@ -1559,11 +1574,14 @@ function bindGame(v) {
     if (card.dead) return; if (confirm(`Give up your ${ROLES[card.role].name}?`)) sendMove({ a: 'lose', idx: i });
   });
   q('[data-keep]').forEach(el => el.onclick = () => {
-    const i = +el.dataset.keep; const n = v.options.keep.keepN;
-    if (ui.keep.includes(i)) ui.keep = ui.keep.filter(x => x !== i); else { ui.keep.push(i); if (ui.keep.length > n) ui.keep.shift(); }
+    const i = +el.dataset.keep, k = v.options.keep;
+    if (i < k.own) { if (k.mustDrop < 0) ui.drop = ui.drop === i ? null : i; } else ui.take = ui.take === i ? null : i;
     render();
   });
-  const kg = document.getElementById('keepgo'); if (kg) kg.onclick = () => { const k = ui.keep; ui.keep = []; sendMove({ a: 'keep', keep: k }); };
+  const kg = document.getElementById('keepgo'); if (kg) kg.onclick = () => {
+    const k = v.options.keep; const keep = [...Array(k.own).keys()].filter(i => i !== ui.drop).concat(ui.take);
+    ui.drop = null; ui.take = null; sendMove({ a: 'keep', keep });
+  };
   const nd = document.getElementById('nudge'); if (nd) nd.onclick = () => { if (confirm('Make the player(s) the game is waiting on take a default move?')) { host.game.nudge(); hostBroadcast(); } };
   const ag = document.getElementById('again'); if (ag) ag.onclick = hostNewGame;
   // hand: tap your cards to open / close your moves

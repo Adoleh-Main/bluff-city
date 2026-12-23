@@ -243,6 +243,10 @@ body.ingame{background:linear-gradient(#0b0a10b3,#0b0a10b3),url('pics/scene/room
   .handzone .sheet:has(.mycards [data-keep]){position:fixed;top:calc(var(--tbh,72px) + 6px);bottom:max(8px,env(safe-area-inset-bottom));left:8px;right:8px;transform:none;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:45}
   .sheet .mycards .card.full[data-keep]{width:min(calc((100vw - 70px) / 2),calc((100dvh - var(--tbh,72px) - 150px) / 2 * .715),170px)}
 }
+.mc.hidden.dead{opacity:.55;filter:grayscale(1) brightness(.6);position:relative;text-decoration:none}
+.mc.hidden.dead::after{content:"✕";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ff6b5e;font-weight:900;font-size:16px;text-shadow:0 1px 3px #000}
+.tcard.tback{background:repeating-linear-gradient(45deg,#2c2440 0 6px,#3a2f55 6px 12px);border:2px solid #8a7bb0}
+.tcard.tback .tbx{font-size:34px;color:#ff6b5e;font-weight:900;line-height:1}
 </style>
 </head>
 <body>
@@ -393,7 +397,7 @@ class Game {
     return {
       phase: this.phase, me: pid, turn: this.cur().id, seq: this.seq,
       players: this.players.map(p => ({ id: p.id, name: p.name, coins: p.coins, alive: this.alive(p),
-        cards: p.cards.map(c => (p.id === pid || c.dead || this.phase === 'over') ? { role: c.role, dead: c.dead } : { hidden: true }) })),
+        cards: p.cards.map(c => (p.id === pid || this.phase === 'over') ? { role: c.role, dead: c.dead } : (c.dead ? { hidden: true, dead: true } : { hidden: true })) })),
       pending: this.pending ? { ...this.pending, block: this.pending.block ? { ...this.pending.block } : null } : null,
       respKind: this.resp ? this.resp.kind : null, respLeft: this.resp ? Math.max(0, this.resp.deadline - Date.now()) : null,
       turnLeft: this.phase === 'action' && this.turnDeadline ? Math.max(0, this.turnDeadline - Date.now()) : null,
@@ -526,8 +530,8 @@ class Game {
   }
 
   kill(p, idx) {
-    p.cards[idx].dead = true; this.fx('lose', { p: p.id, role: p.cards[idx].role });
-    this.say(`${p.name} lost a card (${this.rn(p.cards[idx].role)}).${this.alive(p) ? '' : ` ${p.name} is out!`}`);
+    p.cards[idx].dead = true; this.fx('lose', { p: p.id });   // no role: a lost card stays face-down to the others
+    this.say(`${p.name} lost a card.${this.alive(p) ? '' : ` ${p.name} is out!`}`);
     if (!this.alive(p)) { this.deck.push(...[]); }
     const left = this.players.filter(q => this.alive(q));
     if (left.length === 1) { this.phase = 'over'; this.winner = left[0].id; this.pending = null; this.resp = null; this.say(`🏆 ${left[0].name} runs Bluff City!`); }
@@ -831,7 +835,7 @@ const PREFIX = 'bluffcity-v1-';
 }
 // Auto-update: phones keep an old copy of this page cached. If version.txt says a newer
 // build is out, reload once so everyone plays the latest version.
-const BUILD = '2026-12-22g';
+const BUILD = '2026-12-23a';
 fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
   t = t.trim(); const q = new URLSearchParams(location.search);
   if (t && t !== BUILD && q.get('v') !== t) { q.set('v', t); location.replace(location.pathname + '?' + q.toString() + location.hash); }
@@ -1365,7 +1369,7 @@ function seatsHTML(people, meId, centerHTML) {
   const seats = people.map((p, k) => {
     const i = (k - start + n) % n; const ang = Math.PI / 2 + i * 2 * Math.PI / n;
     const x = 50 + 40 * Math.cos(ang), y = 50 + 41 * Math.sin(ang);
-    const cards = p.cards ? `<div class="minicards">${p.cards.map(c => c.hidden ? `<div class="mc hidden ${p.blink ? 'blink' : ''}"></div>` :
+    const cards = p.cards ? `<div class="minicards">${p.cards.map(c => c.hidden ? `<div class="mc hidden ${c.dead ? 'dead' : (p.blink ? 'blink' : '')}"></div>` :
       `<div class="mc ${c.dead ? 'dead' : ''}" style="background:${ROLES[c.role].color}" title="${ROLES[c.role].name}">${art(c.role, 22)}</div>`).join('')}</div>` : '';
     return `<div class="seat ${p.cls || ''}" style="left:${x}%;top:${y}%">
       <div class="sn">${p.id === meId ? '⭐ ' : ''}${esc(p.name)}</div>
@@ -1429,7 +1433,7 @@ function oppSeatsHTML(v, centerHTML) {
       v.phase !== 'action' && v.phase !== 'over' && v.waiting.includes(p.id) ? 'wait' : '', pd && pd.target === p.id ? 'target' : ''].join(' ');
     const blink = v.phase === 'lose' && v.loser === p.id;
     const pickable = v.options.lose && v.options.loseFrom === p.id;
-    const cards = `<div class="minicards">${p.cards.map((c, ci) => c.hidden ? `<div class="mc hidden ${blink ? 'blink' : ''}" ${pickable && !c.dead ? `data-pick="${ci}"` : ''}></div>` :
+    const cards = `<div class="minicards">${p.cards.map((c, ci) => c.hidden ? `<div class="mc hidden ${c.dead ? 'dead' : (blink ? 'blink' : '')}" ${pickable && !c.dead ? `data-pick="${ci}"` : ''}></div>` :
       `<div class="mc ${c.dead ? 'dead' : ''}" style="background:${ROLES[c.role].color}" title="${ROLES[c.role].name}">${art(c.role, 22)}</div>`).join('')}</div>`;
     const tag = !p.alive ? 'out' : (v.online && !v.online.includes(p.id) ? 'offline' : '');
     return `<div class="seat ${cls}" data-pid="${esc(p.id)}" style="left:${x}%;top:${y}%"><div class="sn">${esc(p.name)}</div><div class="coins">🪙 ${p.coins}</div>${cards}${tag ? `<div class="tag">${tag}</div>` : ''}</div>`;
@@ -1694,9 +1698,8 @@ function playFx(e) {  const P = e.p && rectOf(e.p), T = e.t && rectOf(e.t), C = 
       }, 350 + i * 320);
       return e.big ? 1600 : 1200;
     }
-    case 'lose': {       // the lost card gets thrown face-up onto the table
-      const R = ROLES[e.role] || { color: '#555', name: '?' };
-      const c = sprite(`<div class="tcard" style="background:linear-gradient(160deg,${R.color},#15121b 120%)">${art(e.role, 46)}<div>${esc(R.name)}</div></div>`, P, 'tossed');
+    case 'lose': {       // the lost card gets thrown face-down onto the table (nobody else sees what it was)
+      const c = sprite(`<div class="tcard tback"><div class="tbx">✕</div><div>LOST</div></div>`, P, 'tossed');
       const rot = (Math.random() * 60 - 30) | 0; const land = { x: C.x + (Math.random() * 80 - 40), y: C.y + (Math.random() * 40 - 20) };
       fly(c, P, land, 650, { arc: 70, rot: rot + 360, s1: 1.2 });
       setTimeout(() => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, fill: 'forwards' }), 2200); setTimeout(() => c.remove(), 2850);
